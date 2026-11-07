@@ -366,7 +366,7 @@ fn read(trace: &mut Vec<String>, opts: &Options, startup: bool) -> Result<Anchor
     unsafe { AXUIElementSetMessagingTimeout(el.0, timeout) };
     let cell = match app {
         App::ITerm2 => opts.cell_height.or_else(|| if opts.allow_tty_query { iterm_cell_height() } else { None }),
-        App::LinuxTerminal | App::Terminal | App::VsCode | App::Claude => None,
+        App::LinuxTerminal | App::Terminal | App::VsCode | App::Claude | App::WindowsTerminal => None,
     };
     let caret_now = || -> Result<crate::rules::Caret, Reason> {
         let rect = if app.reads_input_frame() {
@@ -392,7 +392,7 @@ fn read(trace: &mut Vec<String>, opts: &Options, startup: bool) -> Result<Anchor
     // SAFETY: `window` is a live AX element; on failure `window_id` stays 0.
     unsafe { _AXUIElementGetWindow(window.0, &mut window_id) };
     let focus = crate::Focus { inner: Focus { pid, window, window_id, element: el } };
-    Ok(Anchor { app, caret, display, focus })
+    Ok(Anchor { app, caret, display, focus, scale: 1.0 })
 }
 
 /// Top-left of the focus's window right now, cheap enough for every frame of a drag. Asked of the window server,
