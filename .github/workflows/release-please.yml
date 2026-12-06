@@ -40,7 +40,7 @@ jobs:
           ref: ${{ fromJSON(needs.release-please.outputs.pr).headBranchName }}
           # The job pushes the updated Cargo.lock back to the release PR branch.
           persist-credentials: true
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
       - run: cargo update --workspace
       - name: Commit Cargo.lock
         run: |
