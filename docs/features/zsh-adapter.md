@@ -3,7 +3,7 @@ id: zsh-adapter
 title: zsh: menus as you type
 status: stable
 since: 1.0.0
-updated: 2026-11-11
+updated: 2026-12-06
 area: shells
 shells: [zsh]
 settings: [display.live, display.maxSuggestions, display.mode, display.enterRuns, display.inlineStyle, display.icons]
@@ -32,7 +32,8 @@ in an IDE. Load it with `goh setup` or `eval "$(goh init zsh)"`.
   Alt+key, a paste or any other key starting with Esc closes the menu and does what it did before, including one bound
   to type text (`bindkey -s`, as oh-my-zsh's Alt+L).
 - Enter takes the highlighted candidate after you moved in the menu, or the only one when there is just one, and runs
-  the line; an option that wants its value, or a folder, is only inserted. `display.enterRuns: false` makes Enter
+  the line; an option that wants its value, or a folder, is only inserted. A word that already names a file or
+  folder (`cd afd`) is run as typed, even when the only candidate is something else. `display.enterRuns: false` makes Enter
   only insert (a second Enter runs). With several untouched candidates Enter runs the line as typed. Ctrl+C ends
   the line and takes the inline menu off the screen before the next prompt; the line itself, with any ghost text, stays.
 - Ghost text: the best line is shown after the cursor; → takes it.
@@ -69,6 +70,7 @@ in an IDE. Load it with `goh setup` or `eval "$(goh init zsh)"`.
 
 ## Changes
 
+- unreleased: Enter runs a word that already names a file or folder as typed, instead of taking the only candidate.
 - unreleased: ↑ at an empty prompt opens the history as a menu when the command record is on (#68).
 - unreleased: on a busy or slow machine the menu opens as you type even when the daemon or a slow program (Docker) answers late, instead of staying shut until the next key; asking again for a late answer no longer holds the shell.
 - unreleased: an opened folder lists only its own entries; `cd` no longer puts folders you visit often elsewhere under it.

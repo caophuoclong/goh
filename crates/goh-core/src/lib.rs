@@ -143,7 +143,19 @@ impl Engine {
                 }
             }
             Some((&first, argv)) => {
+                // `cd afd bdd` looks for a folder you visit often by its parts, as zoxide's `z afd bdd` does.
+                let toks: Vec<&tokenize::Token> = parsed.words.iter().skip_while(|t| is_assignment(&t.value)).collect();
+                let keywords = first == "cd"
+                    && raw_is_plain
+                    && !cur.value.is_empty()
+                    && !cur.value.contains('/')
+                    && toks[1..].iter().all(|t| !t.quoted && !t.value.is_empty() && !t.value.starts_with(['-', '/', '.', '~']));
                 match spec_for(&specs, first, cwd) {
+                    Some(_) if keywords && !argv.is_empty() => {
+                        sink.start = toks[1].start;
+                        sink.frecent_dirs(argv.iter().map(|w| w.to_string()).collect(), first);
+                        valid = true;
+                    }
                     Some(spec) => valid = complete_known(&mut sink, spec, argv),
                     // Variable names are all `export` and `unset` take; no spec is needed to know that.
                     None if raw_is_plain && argv.is_empty() && !cur.value.contains('=') && matches!(first, "export" | "unset" | "printenv") => {
@@ -414,11 +426,13 @@ struct Sink<'a> {
     out: Vec<Candidate>,
     /// Words one slip away from what was typed; shown only when nothing else matched.
     near: Vec<Candidate>,
+    /// `cd`'s words before the one typed (`cd afd bdd`): parts a folder's path must have before its last component.
+    earlier: Vec<String>,
 }
 
 impl<'a> Sink<'a> {
     fn new(typed: String, start: usize, end: usize, env: Env<'a>) -> Self {
-        Self { typed, start, end, env, providers_enabled: true, cdpath: false, out: Vec::new(), near: Vec::new() }
+        Self { typed, start, end, env, providers_enabled: true, cdpath: false, out: Vec::new(), near: Vec::new(), earlier: Vec::new() }
     }
 
     /// Complete only the part after `--opt=`.
@@ -428,7 +442,11 @@ impl<'a> Sink<'a> {
     }
 
     fn push(&mut self, label: &str, description: Option<&str>, kind: Kind, insert_text: String, source: Source, scope: &str) {
-        let found = if kind == Kind::Directory { matching::match_path(&self.typed, label) } else { matching::match_label(&self.typed, label) };
+        let found = if kind == Kind::Directory {
+            matching::match_path_words(&self.earlier, &self.typed, label)
+        } else {
+            matching::match_label(&self.typed, label)
+        };
         let (m, close) = match found {
             Some(m) => (m, false),
             // Typing `chekcout` finds `checkout`, but a file name is not a word to correct.
@@ -593,6 +611,15 @@ impl<'a> Sink<'a> {
                 let insert = value.insert_value.clone().unwrap_or_else(|| format!("{} ", fsys::escape(&value.name)));
                 self.push(&value.name, value.description.as_deref(), kind, insert, Source::Generator, scope);
             }
+        }
+    }
+
+    /// Folders you visit often whose path has the `earlier` words before a last component matching what is typed.
+    fn frecent_dirs(&mut self, earlier: Vec<String>, scope: &str) {
+        self.earlier = earlier;
+        for value in (self.env.values)(Provider::FrecentDirs, self.env.cwd) {
+            let insert = value.insert_value.clone().unwrap_or_else(|| format!("{} ", fsys::escape(&value.name)));
+            self.push(&value.name, value.description.as_deref(), Kind::Directory, insert, Source::Generator, scope);
         }
     }
 

@@ -977,13 +977,25 @@ _goh_accept() {
 }
 
 # Enter takes the highlighted candidate after navigation, or the only one, unless taking it would
-# change no more than a trailing space (the line is already complete: run it).
+# change no more than a trailing space (the line is already complete: run it), or the word typed already
+# names a file or folder (`cd afd/bdd` with `afd/bdd/cde` offered: run what you typed).
 _goh_enter_takes() {
   (( _goh_navigated )) && return 0
   (( $#_goh_label == 1 )) || return 1
   local _goh_new _goh_pre
   _goh_splice "$BUFFER" ${_goh_start[1]} ${_goh_end[1]} "${_goh_insert[1]}" ${_goh_cursor[1]}
-  [[ ${_goh_new% } != "${BUFFER% }" ]]
+  [[ ${_goh_new% } != "${BUFFER% }" ]] || return 1
+  [[ ${_goh_kind[1]} == (directory|file) ]] || return 0
+  _goh_word_exists ${_goh_start[1]} ${_goh_end[1]} && return 1
+  return 0
+}
+
+# Does BUFFER's bytes START..END, unquoted and with a leading ~ expanded, name an existing file or folder?
+_goh_word_exists() {
+  local LC_ALL=C  # START and END are byte offsets
+  local w=${(Q)${BUFFER[$1+1,$2]}}
+  [[ $w == '~' || $w == '~/'* ]] && w=$HOME${w#\~}
+  [[ -n $w && -e $w ]]
 }
 
 # Does Enter run the line after taking the highlighted candidate? Not when the line cannot be complete yet.

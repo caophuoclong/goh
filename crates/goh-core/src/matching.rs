@@ -71,19 +71,37 @@ pub fn match_label(typed: &str, label: &str) -> Option<Match> {
     Some(Match { score: 50.0 - gaps.min(40) as f64, ranges })
 }
 
-/// A path is matched by its last component first: `goh` finds `~/personal/goh` before `~/.oh-my-zsh`, whose full
-/// path only spells it across `phuoclong/.oh`. The whole path still matches when the last component does not,
-/// ranked below every match on a last component (those score at least 10). Typing a `/` matches the whole path.
-pub fn match_path(typed: &str, label: &str) -> Option<Match> {
+/// A path is matched by its last component, as zoxide does: `bdd` finds `~/afd/bdd` but not `~/afd/bdd/cde`, and
+/// `goh` finds `~/personal/goh`, not `~/.oh-my-zsh`, whose full path only spells it across `phuoclong/.oh`.
+/// Typing a `/` matches the whole path. With `cd afd bdd`, `earlier` holds the words before the last: in order, each
+/// must appear (case folded) in the path before its last component, as zoxide's keywords do.
+pub fn match_path_words(earlier: &[String], typed: &str, label: &str) -> Option<Match> {
     let base = label.trim_end_matches('/').rfind('/').map_or(0, |i| i + 1);
-    if base == 0 || typed.contains('/') {
+    if earlier.is_empty() && (base == 0 || typed.contains('/')) {
         return match_label(typed, label);
     }
-    if let Some(m) = match_label(typed, &label[base..]) {
-        let ranges = m.ranges.iter().map(|r| [r[0] + base, r[1] + base]).collect();
-        return Some(Match { score: m.score, ranges });
+    let last = match_label(typed, &label[base..])?;
+    let mut ranges = Vec::new();
+    let mut from = 0;
+    for word in earlier {
+        let r = find_folded(word, &label[..base], from)?;
+        from = r[1];
+        ranges.push(r);
     }
-    match_label(typed, label).map(|m| Match { score: m.score / 5.0, ..m })
+    ranges.extend(last.ranges.iter().map(|r| [r[0] + base, r[1] + base]));
+    Some(Match { score: last.score, ranges })
+}
+
+/// Where `word` first appears in `hay` at or after byte `from`, comparing folded characters.
+fn find_folded(word: &str, hay: &str, from: usize) -> Option<[usize; 2]> {
+    let want: Vec<char> = word.chars().map(fold).collect();
+    let have: Vec<(usize, char)> = hay.char_indices().filter(|&(i, _)| i >= from).map(|(i, c)| (i, fold(c))).collect();
+    if want.is_empty() || have.len() < want.len() {
+        return None;
+    }
+    let at = (0..=have.len() - want.len()).find(|&s| have[s..s + want.len()].iter().zip(&want).all(|(h, w)| h.1 == *w))?;
+    let end = have.get(at + want.len()).map_or(hay.len(), |h| h.0);
+    Some([have[at].0, end])
 }
 
 /// A near miss for a word that was almost typed right: one slip (a letter swapped, dropped, added or wrong) in
@@ -128,6 +146,10 @@ fn distance(a: &[char], b: &[char]) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn match_path(typed: &str, label: &str) -> Option<Match> {
+        match_path_words(&[], typed, label)
+    }
 
     #[test]
     fn exact_prefix_beats_folded_beats_subsequence() {
@@ -175,15 +197,27 @@ mod tests {
     }
 
     #[test]
-    fn a_path_matches_by_its_last_component_first() {
+    fn a_path_matches_by_its_last_component_only() {
         let own = match_path("goh", "/Users/me/personal/goh").unwrap();
-        let spread = match_path("goh", "/Users/phuoclong/.oh-my-zsh").unwrap();
-        let nested = match_path("goh", "/Users/phuoclong/.oh-my-zsh/lib").unwrap();
         assert_eq!(own.ranges, vec![[19, 22]]);
-        assert!(own.score > spread.score && own.score > nested.score);
+        assert!(match_path("goh", "/Users/phuoclong/.oh-my-zsh").is_none(), "spelled across components");
+        assert!(match_path("bdd", "/w/afd/bdd/cde").is_none(), "a folder inside the one typed");
+        assert!(match_path("bdd", "/w/afd/bdd/").is_some());
         assert!(match_path("lib", "/Users/phuoclong/.oh-my-zsh/lib/").unwrap().score == 100.0, "trailing slash");
         assert_eq!(match_path("my/l", "/Users/x/.oh-my-zsh/lib").unwrap().ranges, vec![[13, 15], [19, 21]]);
         assert!(match_path("zz", "/Users/x/goh").is_none());
+    }
+
+    #[test]
+    fn earlier_words_match_parts_before_the_last_component_in_order() {
+        let words = |w: &[&str]| w.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let m = match_path_words(&words(&["afd"]), "bdd", "/w/afd/bdd").unwrap();
+        assert_eq!(m.ranges, vec![[3, 6], [7, 10]]);
+        assert!(match_path_words(&words(&["AFD"]), "bdd", "/w/afd/bdd").is_some(), "case is folded");
+        assert!(match_path_words(&words(&["afd"]), "bdd", "/w/afd/bdd/cde").is_none(), "the last word is the last component");
+        assert!(match_path_words(&words(&["bdd"]), "bdd", "/w/afd/bdd").is_none(), "an earlier word is not the last component");
+        assert!(match_path_words(&words(&["w", "afd"]), "bdd", "/w/afd/bdd").is_some());
+        assert!(match_path_words(&words(&["afd", "w"]), "bdd", "/w/afd/bdd").is_none(), "in order");
     }
 
     #[test]
