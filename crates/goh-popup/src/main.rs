@@ -35,7 +35,7 @@ use goh_popup::model::{self, Guide, View, CELL_WIDTH, FOOTER_HEIGHT, GUIDE_COLS,
 use goh_popup::font::{self, TermFont};
 use goh_popup::icons::Icon;
 use goh_popup::placement::{self, Placement};
-use goh_popup::watch::{plan_tick, TickAction};
+use goh_popup::watch::{follow, plan_tick, TickAction};
 use goh_theme::{Mode, Rgb, Terminal};
 use serde::Deserialize;
 
@@ -46,6 +46,8 @@ const FONT_MIN: f32 = 10.0;
 const FONT_MAX: f32 = 18.0;
 /// How often an open menu is re-checked against the terminal's state.
 const TICK: Duration = Duration::from_millis(50);
+/// How often to re-check while the terminal window is moving: about once per display frame.
+const FOLLOW_TICK: Duration = Duration::from_millis(16);
 
 // Frames are short-lived and sent one at a time, so the size difference does not matter.
 #[allow(clippy::large_enum_variant)]
@@ -168,6 +170,10 @@ struct App {
     owner: Option<goh_anchor::Focus>,
     visible: bool,
     at: Option<Placement>,
+    /// Top-left of the owner's window when the popup was put at `at`; a change is a window move.
+    origin: Option<(f64, f64)>,
+    /// The window moved at the last check: check again sooner.
+    following: bool,
     last_tick: Instant,
     drawn: u32,
     screenshot: Option<PathBuf>,
@@ -201,6 +207,7 @@ impl App {
                             emit(serde_json::json!({"type": "decision", "display": "overlay", "reason": r.reason,
                                 "x": r.at.x, "y": r.at.y, "above": r.at.above, "mouse_scroll": self.mouse_scroll()}));
                             self.show_window(ctx, r.view, r.at, &req.theme, &req.state.id, req.enter_accepts);
+                            self.origin = self.owner.as_ref().and_then(goh_anchor::window_origin);
                         } else {
                             self.hide_window(ctx);
                         }
@@ -243,7 +250,18 @@ impl App {
         self.shown = None;
         self.visible = false;
         self.at = None;
+        self.origin = None;
+        self.following = false;
         ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+    }
+
+    fn move_window(&mut self, ctx: &egui::Context, at: Placement, _id: &str) {
+        ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(Pos2::new(at.x as f32, at.y as f32)));
+        #[cfg(target_os = "macos")]
+        if let (Some(scroll), Some(shown)) = (&self.scroll, &self.shown) {
+            scroll.target(_id, Screen { x: at.x, y: at.y, w: shown.view.width.into(), h: shown.view.height.into() });
+        }
+        self.at = Some(at);
     }
 
     /// Re-check while a menu is open: hide if the terminal is no longer usable (minimised, hidden,
@@ -251,20 +269,28 @@ impl App {
     /// explicit `show` frames produce a decision line.
     fn tick(&mut self, ctx: &egui::Context) {
         let Some(req) = self.last.clone() else { return };
+        // While the window moves, follow it from its position alone; the full check waits until it stops.
+        let origin = self.owner.as_ref().and_then(goh_anchor::window_origin);
+        let moved = match (self.visible, self.at, self.origin, origin) {
+            (true, Some(at), Some(from), Some(to)) => follow(at, from, to),
+            _ => None,
+        };
+        self.following = moved.is_some();
+        if let Some(at) = moved {
+            self.move_window(ctx, at, &req.state.id);
+            self.origin = origin;
+            return;
+        }
         let result = resolve_request(&req);
         let now = result.as_ref().ok().filter(|r| self.owns_focus(&r.focus)).map(|r| r.at);
         match (plan_tick(self.visible, self.at, now), result) {
             (TickAction::Hide, _) => self.hide_window(ctx),
             (TickAction::Show, Ok(r)) => self.show_window(ctx, r.view, r.at, &req.theme, &req.state.id, req.enter_accepts),
-            (TickAction::Move, Ok(r)) => {
-                ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(Pos2::new(r.at.x as f32, r.at.y as f32)));
-                #[cfg(target_os = "macos")]
-                if let Some(scroll) = &self.scroll {
-                    scroll.target(&req.state.id, Screen { x: r.at.x, y: r.at.y, w: r.view.width.into(), h: r.view.height.into() });
-                }
-                self.at = Some(r.at);
-            }
+            (TickAction::Move, Ok(r)) => self.move_window(ctx, r.at, &req.state.id),
             _ => {}
+        }
+        if self.visible {
+            self.origin = origin;
         }
     }
 }
@@ -517,11 +543,13 @@ impl eframe::App for App {
             self.apply(ctx, f);
         }
         if self.last.is_some() {
-            if self.last_tick.elapsed() >= TICK {
+            let every = if self.following { FOLLOW_TICK } else { TICK };
+            if self.last_tick.elapsed() >= every {
                 self.last_tick = Instant::now();
                 self.tick(ctx);
             }
-            ctx.request_repaint_after(TICK.saturating_sub(self.last_tick.elapsed()));
+            let every = if self.following { FOLLOW_TICK } else { TICK };
+            ctx.request_repaint_after(every.saturating_sub(self.last_tick.elapsed()));
         }
         #[cfg(target_os = "macos")]
         if let Some((id, delta)) = self.scroll.as_ref().and_then(scroll::Monitor::take) {
@@ -850,7 +878,7 @@ fn main() -> eframe::Result {
             Ok(Box::new(App {
                 #[cfg(target_os = "macos")]
                 scroll: scroll::Monitor::new(cc.egui_ctx.clone()),
-                frames, shown: None, last: None, owner: None, visible: false, at: None, last_tick: Instant::now(), drawn: 0, screenshot, shot_rx, shot_tx, shot_requested: false }))
+                frames, shown: None, last: None, owner: None, visible: false, at: None, origin: None, following: false, last_tick: Instant::now(), drawn: 0, screenshot, shot_rx, shot_tx, shot_requested: false }))
         }),
     )
 }

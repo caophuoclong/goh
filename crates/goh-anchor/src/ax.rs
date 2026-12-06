@@ -40,6 +40,7 @@ struct CFRange {
     length: isize,
 }
 
+const K_AX_VALUE_CGPOINT: u32 = 1;
 const K_AX_VALUE_CGRECT: u32 = 3;
 const K_AX_VALUE_CFRANGE: u32 = 4;
 const K_CF_STRING_ENCODING_UTF8: u32 = 0x0800_0100;
@@ -379,6 +380,15 @@ fn read(trace: &mut Vec<String>, opts: &Options, startup: bool) -> Result<Anchor
     let display = displays().into_iter().find(|d| d.contains(caret.x, caret.y + caret.height / 2.0)).ok_or(Reason::NoDisplay)?;
     let focus = crate::Focus { inner: Focus { pid, window, element: el } };
     Ok(Anchor { app, caret, display, focus })
+}
+
+/// Top-left of the focus's window right now: one Accessibility read, cheap enough for every frame of a drag.
+pub(crate) fn window_origin(focus: &Focus) -> Option<(f64, f64)> {
+    unsafe { AXUIElementSetMessagingTimeout(focus.window.0, LIVE_AX_TIMEOUT_SECS) };
+    let v = attr(&focus.window, "AXPosition").ok()?;
+    let mut p = CGPoint::default();
+    // SAFETY: `v` is an AXValue; `p` has the layout of CGPoint.
+    unsafe { AXValueGetValue(v.0, K_AX_VALUE_CGPOINT, (&mut p as *mut CGPoint).cast()) }.then_some((p.x, p.y))
 }
 
 pub fn is_trusted() -> bool {
