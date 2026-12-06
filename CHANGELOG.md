@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.8.0](https://github.com/caophuoclong/goh/compare/v2.7.2...v2.8.0) (2026-12-06)
+
+
+### Features
+
+* **cd:** match folders you visit often the way zoxide does ([b9d87e5](https://github.com/caophuoclong/goh/commit/b9d87e5e2bae1d0df702ed7be7ee7b25ceaa150d))
+* **cd:** match folders you visit often the way zoxide does ([eab7a9d](https://github.com/caophuoclong/goh/commit/eab7a9d818296237eedd5eadb1202eda48587b89))
+
 ## [2.7.2](https://github.com/caophuoclong/goh/compare/v2.7.1...v2.7.2) (2026-12-06)
 
 
