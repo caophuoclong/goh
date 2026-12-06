@@ -3,7 +3,7 @@ id: popup
 title: Popup at the cursor
 status: stable
 since: 1.0.0
-updated: 2026-11-06
+updated: 2026-12-06
 area: display
 platforms: [macos, linux]
 settings: [popup.font, popup.fontSize, display.mode]
@@ -22,6 +22,8 @@ Where the caret cannot be verified, the menu is drawn inline instead; nothing pr
   terminal needs the Accessibility permission (or goh-popup its own, see [popup-permission](popup-permission.md)).
 - Linux: X11 and XWayland terminals that export `WINDOWID` and expose AT-SPI, with one visible terminal widget.
 - The popup never takes focus or keys; the shell keeps selection. The wheel moves the highlight (macOS).
+- Dragging the terminal window, the popup moves with it frame by frame (macOS); once the window stops it is checked
+  against the caret again.
 - Scrolled back so the line you are typing is out of view, the popup hides; it comes back when you scroll down.
 - Font and size follow iTerm2 and VS Code settings, or `popup.font` / `popup.fontSize`.
 - Each row shows its kind's Nerd Font icon (a command's logo in its brand's colour, a file's type), the footer the
@@ -40,6 +42,7 @@ Where the caret cannot be verified, the menu is drawn inline instead; nothing pr
 
 ## Changes
 
+- unreleased: the popup keeps up with a dragged terminal window instead of trailing behind it (macOS).
 - unreleased: the folder tree's lines are drawn as joined lines in front of each icon, and the footer names ←→ in a folder.
 - unreleased: JSX and TSX suggestions use the React logo.
 - unreleased: File icons cover more programming languages, configuration files, documents, images, audio, video, archives and fonts, including JSX, TSX and JavaScript/TypeScript module variants.

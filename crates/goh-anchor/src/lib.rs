@@ -78,6 +78,20 @@ pub fn locate_with(opts: &Options) -> (Outcome, Vec<String>) {
     }
 }
 
+/// Top-left of the window `focus` belongs to, read now. One lookup, unlike [`locate_with`], so a caller can
+/// follow a moving window without reading the caret again. `None` if it cannot be read (or on Linux).
+pub fn window_origin(focus: &Focus) -> Option<(f64, f64)> {
+    #[cfg(target_os = "macos")]
+    {
+        ax::window_origin(&focus.inner)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = focus;
+        None
+    }
+}
+
 /// May this process use the Accessibility API? The answer belongs to the terminal app running it.
 /// `None` where there is no such permission (not macOS).
 pub fn accessibility_trusted() -> Option<bool> {
