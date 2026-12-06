@@ -5,6 +5,7 @@
 
 ### Bug fixes
 
+* **popup:** keep up with a dragged terminal window ([451da8d](https://github.com/caophuoclong/goh/commit/451da8d2662ad4dafc36ed0893b16f34305ec082))
 * **deps:** bump url to 2.5.9 ([8976b69](https://github.com/caophuoclong/goh/commit/8976b692b9e5693e38579524290dd03e8b84cb95))
 * **deps:** bump url to 2.5.9 ([a1f8aed](https://github.com/caophuoclong/goh/commit/a1f8aede3bbf382d42bc384ddc22843550d54a10))
 
