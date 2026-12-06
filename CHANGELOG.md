@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.7.1](https://github.com/caophuoclong/goh/compare/v2.7.0...v2.7.1) (2026-12-06)
+
+
+### Bug fixes
+
+* **deps:** bump url to 2.5.9 ([8976b69](https://github.com/caophuoclong/goh/commit/8976b692b9e5693e38579524290dd03e8b84cb95))
+* **deps:** bump url to 2.5.9 ([a1f8aed](https://github.com/caophuoclong/goh/commit/a1f8aede3bbf382d42bc384ddc22843550d54a10))
+
 ## [2.7.0](https://github.com/caophuoclong/goh/compare/v2.6.4...v2.7.0) (2026-11-11)
 
 
