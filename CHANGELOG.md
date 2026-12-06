@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.7.2](https://github.com/caophuoclong/goh/compare/v2.7.1...v2.7.2) (2026-12-06)
+
+
+### Bug fixes
+
+* **popup:** follow a dragged window from the window server's position ([90f136d](https://github.com/caophuoclong/goh/commit/90f136dc73b12c1b918db0773f8575b254f9d006))
+* **popup:** follow a dragged window from the window server's position ([6c9897b](https://github.com/caophuoclong/goh/commit/6c9897be573c50930c10c677c2011643cd02007f))
+
 ## [2.7.1](https://github.com/caophuoclong/goh/compare/v2.7.0...v2.7.1) (2026-12-06)
 
 
