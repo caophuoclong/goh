@@ -42,6 +42,7 @@ Where the caret cannot be verified, the menu is drawn inline instead; nothing pr
 
 ## Changes
 
+- unreleased: a dragged terminal window no longer leaves the popup lagging and jumping behind it (macOS): its position is read from the window server instead of asking the busy terminal.
 - unreleased: the popup keeps up with a dragged terminal window instead of trailing behind it (macOS).
 - unreleased: the folder tree's lines are drawn as joined lines in front of each icon, and the footer names ←→ in a folder.
 - unreleased: JSX and TSX suggestions use the React logo.

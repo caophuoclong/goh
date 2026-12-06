@@ -72,6 +72,12 @@ extern "C" {
     fn AXValueGetValue(value: CFTypeRef, kind: u32, out: *mut c_void) -> bool;
     fn CGGetActiveDisplayList(max: u32, displays: *mut u32, count: *mut u32) -> i32;
     fn CGDisplayBounds(display: u32) -> CGRect;
+    /// The window server's id for an Accessibility window. Private, but the only exact link between the two; window
+    /// managers have relied on it for years.
+    fn _AXUIElementGetWindow(el: CFTypeRef, id: *mut u32) -> AXError;
+    fn CGWindowListCreateDescriptionFromArray(ids: CFTypeRef) -> CFTypeRef;
+    fn CGRectMakeWithDictionaryRepresentation(dict: CFTypeRef, rect: *mut CGRect) -> bool;
+    static kCGWindowBounds: CFTypeRef;
 }
 
 #[link(name = "AppKit", kind = "framework")]
@@ -94,6 +100,8 @@ extern "C" {
     fn CFDictionaryCreate(alloc: CFTypeRef, keys: *const CFTypeRef, values: *const CFTypeRef, n: isize, kcb: *const c_void, vcb: *const c_void) -> CFTypeRef;
     fn CFArrayGetCount(a: CFTypeRef) -> isize;
     fn CFArrayGetValueAtIndex(a: CFTypeRef, i: isize) -> CFTypeRef;
+    fn CFArrayCreate(alloc: CFTypeRef, values: *const CFTypeRef, n: isize, callbacks: *const c_void) -> CFTypeRef;
+    fn CFDictionaryGetValue(dict: CFTypeRef, key: CFTypeRef) -> CFTypeRef;
     fn CFStringGetTypeID() -> usize;
     fn CFStringGetCString(s: CFTypeRef, buf: *mut u8, size: isize, encoding: u32) -> bool;
     fn CFStringCreateWithCString(alloc: CFTypeRef, c: *const i8, encoding: u32) -> CFTypeRef;
@@ -123,6 +131,8 @@ impl Eq for Cf {}
 pub(crate) struct Focus {
     pid: i32,
     window: Cf,
+    /// The window server's id for `window`, or 0 if it could not be read.
+    window_id: u32,
     element: Cf,
 }
 
@@ -378,12 +388,42 @@ fn read(trace: &mut Vec<String>, opts: &Options, startup: bool) -> Result<Anchor
         return Err(Reason::CaretOutOfView);
     }
     let display = displays().into_iter().find(|d| d.contains(caret.x, caret.y + caret.height / 2.0)).ok_or(Reason::NoDisplay)?;
-    let focus = crate::Focus { inner: Focus { pid, window, element: el } };
+    let mut window_id = 0;
+    // SAFETY: `window` is a live AX element; on failure `window_id` stays 0.
+    unsafe { _AXUIElementGetWindow(window.0, &mut window_id) };
+    let focus = crate::Focus { inner: Focus { pid, window, window_id, element: el } };
     Ok(Anchor { app, caret, display, focus })
 }
 
-/// Top-left of the focus's window right now: one Accessibility read, cheap enough for every frame of a drag.
+/// Top-left of the focus's window right now, cheap enough for every frame of a drag. Asked of the window server,
+/// which moves the window itself: the terminal answers Accessibility late while it is dragged, and from the
+/// thread that is busy redrawing, so its own AXPosition trails the window and stalls the caller.
 pub(crate) fn window_origin(focus: &Focus) -> Option<(f64, f64)> {
+    server_window_origin(focus.window_id).or_else(|| ax_window_origin(focus))
+}
+
+fn server_window_origin(id: u32) -> Option<(f64, f64)> {
+    if id == 0 {
+        return None;
+    }
+    // The array holds the CGWindowID itself in place of a CF object, as the API asks; no callbacks.
+    let value = id as usize as CFTypeRef;
+    // SAFETY: one value, null callbacks so it is never retained or released.
+    let ids = Cf::new(unsafe { CFArrayCreate(std::ptr::null(), &value, 1, std::ptr::null()) })?;
+    // SAFETY: `ids` is an array of window ids.
+    let list = Cf::new(unsafe { CGWindowListCreateDescriptionFromArray(ids.0) })?;
+    // SAFETY: `list` is a live CFArray; the dictionary and its value belong to it (get rule).
+    unsafe {
+        if CFArrayGetCount(list.0) < 1 {
+            return None;
+        }
+        let bounds = CFDictionaryGetValue(CFArrayGetValueAtIndex(list.0, 0), kCGWindowBounds);
+        let mut r = CGRect::default();
+        (!bounds.is_null() && CGRectMakeWithDictionaryRepresentation(bounds, &mut r)).then_some((r.origin.x, r.origin.y))
+    }
+}
+
+fn ax_window_origin(focus: &Focus) -> Option<(f64, f64)> {
     unsafe { AXUIElementSetMessagingTimeout(focus.window.0, LIVE_AX_TIMEOUT_SECS) };
     let v = attr(&focus.window, "AXPosition").ok()?;
     let mut p = CGPoint::default();
@@ -594,13 +634,13 @@ mod tests {
     #[test]
     fn focus_identity_survives_new_proxies_but_distinguishes_windows_and_panes() {
         let pid = std::process::id() as i32;
-        let original = Focus { pid, window: app(pid), element: app(pid) };
-        let fresh = Focus { pid, window: app(pid), element: app(pid) };
+        let original = Focus { pid, window: app(pid), window_id: 0, element: app(pid) };
+        let fresh = Focus { pid, window: app(pid), window_id: 0, element: app(pid) };
         assert_eq!(original, fresh, "a fresh AX proxy for the same remote target must still match");
         assert_eq!(original, original.clone(), "retaining a target preserves its identity");
-        let another_pane = Focus { pid, window: app(pid), element: app(pid + 1) };
+        let another_pane = Focus { pid, window: app(pid), window_id: 0, element: app(pid + 1) };
         assert_ne!(original, another_pane, "a different text element in the same window is not the owner");
-        let another_window = Focus { pid, window: app(pid + 1), element: app(pid) };
+        let another_window = Focus { pid, window: app(pid + 1), window_id: 0, element: app(pid) };
         assert_ne!(original, another_window, "window ownership also matters");
     }
 }
