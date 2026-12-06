@@ -1242,6 +1242,38 @@ fn enter_takes_after_navigation_or_a_lone_candidate_and_runs_the_line() {
 }
 
 #[test]
+fn cd_finds_a_visited_folder_by_its_last_part_and_enter_keeps_a_folder_that_exists() {
+    let fx = Fixture::new(require_env!(), false);
+    fs::create_dir_all(fx.path("afd/bdd/cde")).unwrap();
+    for dir in ["afd/bdd/cde", "afd/bdd"] {
+        let out = fx.command(env!("CARGO_BIN_EXE_goh"), &["visit", fx.path(dir).to_str().unwrap()], &[]).output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+    }
+    let mut sh = fx.shell(LIVE, true);
+    let ran = fx.path("ran.txt");
+    sh.send(&format!("cd() {{ print -r -- \"$*\" >> {}; }}\n", ran.display()), 300);
+    let bdd = fx.path("afd/bdd").display().to_string();
+    // As zoxide: `bdd` is the folder named bdd, not one inside it; earlier words are parts before it.
+    for line in ["cd bdd", "cd afd bdd"] {
+        sh.send(line, 600);
+        let s = fx.state(&mut sh);
+        assert!(s.contains("on=1"), "{line}: {s}");
+        sh.send("\r", 600);
+        assert!(fx.state(&mut sh).starts_with("BUF[] CUR=0 on=0"), "{line}: Enter takes the lone folder and runs");
+    }
+    // A word that already names a folder runs as typed; one that does not still takes the lone candidate.
+    sh.send("cd afd", 600);
+    sh.send("\r", 600);
+    assert!(fx.state(&mut sh).starts_with("BUF[] CUR=0 on=0"), "an existing folder is run as typed");
+    sh.send("cd af", 600);
+    sh.send("\r", 600);
+    assert!(fx.state(&mut sh).starts_with("BUF[cd afd/]"), "a partial name takes the folder, which is only inserted");
+    sh.send(CLEAR, 100);
+    assert_eq!(fs::read_to_string(&ran).unwrap(), format!("{bdd}\n{bdd}\nafd\n"));
+    kill_socket_holder(&fx.socket);
+}
+
+#[test]
 fn live_menu_opens_while_typing_and_follows_the_line() {
     let fx = Fixture::new(require_env!(), true);
     let mut sh = fx.shell(LIVE, true);

@@ -304,6 +304,26 @@ fn cd_offers_frecent_directories_only_once_something_is_typed() {
 }
 
 #[test]
+fn cd_matches_frecent_directories_by_their_last_component_like_zoxide() {
+    use goh_core::spec::{Provider, Suggestion};
+    let engine = Engine::new(goh_core::bundled_specs());
+    let values = |_: Provider, _: &Path| {
+        ["/w/afd/bdd/cde", "/w/afd/bdd", "/w/xyz/bdd"].map(|n| Suggestion { name: n.into(), description: None, insert_value: None }).to_vec()
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let labels = |line: &str| -> Vec<String> {
+        engine.complete_with(line, line.len(), dir.path(), &values).unwrap().candidates.into_iter().map(|c| c.label).collect()
+    };
+    assert_eq!(labels("cd bdd"), ["/w/afd/bdd", "/w/xyz/bdd"], "not a folder inside the one typed");
+    let r = engine.complete_with("cd afd bdd", 10, dir.path(), &values).unwrap();
+    assert_eq!(r.candidates.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(), ["/w/afd/bdd"]);
+    assert_eq!((r.candidates[0].replace_start_byte, r.candidates[0].replace_end_byte), (3, 10), "both words are replaced");
+    assert_eq!(r.candidates[0].insert_text, "/w/afd/bdd ");
+    assert!(labels("cd bdd afd").is_empty(), "the last word is the last component");
+    assert_eq!(labels("cd -P bdd"), ["/w/afd/bdd", "/w/xyz/bdd"], "an option is not a keyword");
+}
+
+#[test]
 fn hosts_contexts_and_profiles_come_from_the_users_own_files() {
     use goh_core::spec::{Provider, Suggestion};
     let engine = Engine::new(goh_core::bundled_specs());
