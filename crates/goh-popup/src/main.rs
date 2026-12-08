@@ -909,7 +909,8 @@ fn main() -> eframe::Result {
             cc.egui_ctx.set_zoom_factor(1.0);
             std::thread::spawn(move || {
                 for line in std::io::stdin().lock().lines().map_while(Result::ok) {
-                    match serde_json::from_str::<Frame>(&line) {
+                    // Windows PowerShell starts what it writes to a program with a byte-order mark.
+                    match serde_json::from_str::<Frame>(line.trim_start_matches('\u{feff}')) {
                         Ok(f) => {
                             let quit = matches!(f, Frame::Quit);
                             if tx.send(f).is_err() || quit {

@@ -4,10 +4,10 @@
 //! would take the keyboard from the terminal. So the popup is shown, moved and hidden here, with flags that never
 //! activate it, and egui is only told the size (eframe reads the real visibility back from the window).
 
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{COLORREF, HWND};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOSIZE,
-    SWP_SHOWWINDOW, SW_HIDE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    GetWindowLongPtrW, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE, HWND_TOPMOST,
+    LWA_ALPHA, SWP_NOACTIVATE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 
 /// The popup's window handle, as eframe reports it.
@@ -15,17 +15,27 @@ use windows::Win32::UI::WindowsAndMessaging::{
 pub struct Window(isize);
 
 impl Window {
-    /// Take the handle from eframe's window and mark the window: no activation by clicks or by being shown, and no
-    /// place in the taskbar or Alt+Tab.
+    /// Take the handle from eframe's window.
     pub fn new(handle: &impl raw_window_handle::HasWindowHandle) -> Option<Window> {
         let raw_window_handle::RawWindowHandle::Win32(h) = handle.window_handle().ok()?.as_raw() else { return None };
-        let window = Window(h.hwnd.get());
-        // SAFETY: the handle is eframe's live window; changing its extended style has no memory effects.
+        Some(Window(h.hwnd.get()))
+    }
+
+    /// No activation by clicks or by being shown, and no place in the taskbar or Alt+Tab. Done at every show, because
+    /// winit writes the whole extended style again whenever one of its own settings changes.
+    ///
+    /// Letting clicks through also makes the window a layered one, which Windows does not draw at all until it is told
+    /// how opaque it is.
+    fn mark(self) {
+        // SAFETY: the handle is eframe's live window; its style and opacity have no memory effects.
         unsafe {
-            let style = GetWindowLongPtrW(window.hwnd(), GWL_EXSTYLE);
-            SetWindowLongPtrW(window.hwnd(), GWL_EXSTYLE, style | (WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0) as isize);
+            let style = GetWindowLongPtrW(self.hwnd(), GWL_EXSTYLE);
+            let wanted = (style | (WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0) as isize) & !(WS_EX_APPWINDOW.0 as isize);
+            if wanted != style {
+                SetWindowLongPtrW(self.hwnd(), GWL_EXSTYLE, wanted);
+            }
+            let _ = SetLayeredWindowAttributes(self.hwnd(), COLORREF(0), 255, LWA_ALPHA);
         }
-        Some(window)
     }
 
     fn hwnd(self) -> HWND {
@@ -34,6 +44,7 @@ impl Window {
 
     /// Show at `(x, y)` points of a display whose scale is `scale`, above every other window, without activating.
     pub fn show_at(self, x: f64, y: f64, scale: f64) {
+        self.mark();
         // SAFETY: SetWindowPos on our own live window.
         unsafe {
             let _ = SetWindowPos(

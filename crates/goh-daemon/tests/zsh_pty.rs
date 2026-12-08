@@ -1,6 +1,7 @@
 //! End-to-end checks of adapters/zsh/goh.zsh in a real zsh on a pseudo-terminal, with the real
 //! gohd/goh. The test plays the terminal: it answers OSC colour queries on request.
 //! Skipped (with a note) when zsh or a UTF-8 locale is missing.
+#![cfg(unix)]
 
 mod common;
 

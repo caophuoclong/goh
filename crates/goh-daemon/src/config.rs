@@ -226,15 +226,34 @@ fn editor() -> Option<String> {
     let set = ["EDITOR", "VISUAL"].iter().find_map(|k| std::env::var(k).ok().filter(|v| !v.trim().is_empty()));
     set.or_else(|| {
         let path = std::env::var_os("PATH")?;
-        FALLBACK_EDITORS.iter().find(|e| std::env::split_paths(&path).any(|d| d.join(e).is_file())).map(|e| e.to_string())
+        FALLBACK_EDITORS.iter().find(|e| std::env::split_paths(&path).any(|d| d.join(crate::sys::exe(e)).is_file())).map(|e| e.to_string())
     })
+    // Windows always has Notepad.
+    .or_else(|| cfg!(windows).then(|| "notepad".to_string()))
+}
+
+/// The command that edits `path` with `editor`, which may carry its own arguments.
+#[cfg(unix)]
+fn editor_command(editor: &str, path: &std::path::Path) -> Command {
+    let mut command = Command::new("sh");
+    command.arg("-c").arg(format!("{editor} \"$1\"")).arg("goh").arg(path);
+    command
+}
+
+/// The command that edits `path` with `editor`, which may carry its own arguments (`code -w`, a `.cmd` script).
+#[cfg(windows)]
+fn editor_command(editor: &str, path: &std::path::Path) -> Command {
+    use std::os::windows::process::CommandExt;
+    let mut command = Command::new("cmd");
+    command.raw_arg(format!("/S /C \"{editor} \"{}\"\"", path.display()));
+    command
 }
 
 /// Edit `path` in this terminal and wait for the editor to exit, so the file can be checked right after. The editor
 /// runs through the shell, so `nvim -u NONE` or `code -w` work; a desktop app is never opened instead.
 pub fn open_in_editor(path: &std::path::Path) -> io::Result<()> {
     let Some(editor) = editor() else { return Err(io::Error::other("no editor found; set $EDITOR (e.g. export EDITOR=nvim)")) };
-    let status = Command::new("sh").arg("-c").arg(format!("{editor} \"$1\"")).arg("goh").arg(path).status()?;
+    let status = editor_command(&editor, path).status()?;
     if status.success() {
         Ok(())
     } else {

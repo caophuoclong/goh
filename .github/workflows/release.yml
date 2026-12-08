@@ -108,9 +108,40 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  build-windows:
+    name: Build x86_64-pc-windows-msvc
+    runs-on: windows-2025
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+          persist-credentials: false
+      # No build cache here: a release binary must not be built from a cache other workflows can write to.
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - name: Package
+        shell: pwsh
+        run: scripts/package.ps1 $env:TAG
+      - name: Check the packaged binary runs and reports the tag's version
+        shell: pwsh
+        run: |
+          $zip = Get-Item dist/goh-*-x86_64-pc-windows-msvc.zip
+          Expand-Archive $zip -DestinationPath $env:RUNNER_TEMP
+          $dir = Join-Path $env:RUNNER_TEMP $zip.BaseName
+          if (-not (Test-Path "$dir/bin/goh-popup.exe")) { throw 'goh-popup.exe is missing' }
+          $out = & "$dir/bin/goh.exe" version
+          $expected = "goh $($env:TAG -replace '^v', '')"
+          if ($out -ne $expected) { throw "version mismatch: got $out, expected $expected" }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: package-x86_64-pc-windows-msvc
+          path: dist/*
+          if-no-files-found: error
+
   publish:
     name: Publish to the GitHub release
-    needs: build
+    needs: [build, build-windows]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -128,7 +159,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --generate-notes --verify-tag
-          gh release upload "$TAG" dist/*.tar.gz dist/SHA256SUMS --clobber
+          gh release upload "$TAG" dist/*.tar.gz dist/*.zip dist/SHA256SUMS --clobber
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: checksums

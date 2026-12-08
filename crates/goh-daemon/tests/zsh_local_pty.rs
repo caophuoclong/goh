@@ -1,6 +1,7 @@
 //! zsh adapter + the opt-in command record, in a real zsh on a pseudo-terminal: lines that ran are recorded,
 //! the usual next command shows as ghost text at an empty prompt when prediction is on (Right takes it), `$NA` completes from the
 //! shell's exported variables. The daemon runs in this process, so the process-wide settings are set once here.
+#![cfg(unix)]
 
 mod common;
 

@@ -3,7 +3,7 @@ id: completion-engine
 title: Spec-driven completion
 status: stable
 since: 1.0.0
-updated: 2026-12-06
+updated: 2026-12-08
 area: core
 commands: [goh menu, goh complete]
 ---
@@ -32,6 +32,7 @@ declarative JSON completion specs. Nothing is executed for you: only the candida
 
 ## Changes
 
+- unreleased: on Windows, `\` separates paths and a backtick escapes, as PowerShell reads them.
 - unreleased: `cd`'s folders you visit often match by their last component only, as zoxide does (`cd bdd` no longer
   offers `afd/bdd/cde`); `cd afd bdd` finds `afd/bdd`.
 - 1.10.1: directories rank by their last component.

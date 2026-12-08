@@ -1,7 +1,7 @@
 //! Adapter-side client. Every failure is an `Err`/`None`: the caller leaves the shell alone.
 
 use std::io;
-use std::os::unix::net::UnixStream;
+use crate::sys::UnixStream;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 

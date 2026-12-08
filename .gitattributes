@@ -1,0 +1,2 @@
+# Every checkout has LF endings: the adapters, scripts and the settings template are built into the binaries as they are.
+* text=auto eol=lf

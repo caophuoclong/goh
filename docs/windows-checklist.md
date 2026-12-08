@@ -13,8 +13,8 @@ What exists on which branch:
 | Popup in Windows Terminal (`goh-popup.exe`, caret through UI Automation) | on `feat/windows-popup` |
 | WSL: zsh in a Windows Terminal pane uses that popup | on `feat/windows-popup` |
 | Test kit built by CI (`goh-windows-test-kit`): install without building | on `feat/windows-popup` |
-| PowerShell native (daemon and `goh` on Windows, menu in PowerShell) | not built yet: section 6 is skipped |
-| Windows installer (`install.ps1`), one command installing both sides | not built yet: section 7 is skipped |
+| PowerShell native (daemon and `goh` on Windows, popup menu in PowerShell) | on `feat/windows-popup`, section 6 |
+| Windows installer (`install.ps1`); WSL side with `-Wsl` | on `feat/windows-popup`, section 7 |
 
 ## 0. Machine
 
@@ -82,8 +82,8 @@ Then continue at 2.2.
 
 ## 3. Unit tests on Windows
 
-- [ ] 3.1 CI's `Windows popup (test, release build)` job passed for the kit's commit (the pull request's Checks list
-      it). Locally, from a source checkout: `cargo test --locked -p goh-anchor -p goh-popup -p goh-theme`.
+- [ ] 3.1 CI's `Windows (test, package, install)` job passed for the kit's commit (the pull request's Checks list
+      it). Locally, from a source checkout: `cargo test --locked --workspace`.
 
 ## 4. The popup alone, from PowerShell (checks the caret reading without WSL)
 
@@ -146,29 +146,46 @@ All in an Ubuntu tab of Windows Terminal with zsh and goh loaded (section 2). Ty
 **Report**: `goh-status` output, the step that failed, a screenshot. For a popup that does not appear, start
 `GOH_DEBUG=1 zsh`, reproduce, and send the file named on `goh-status`'s `popup stderr:` line.
 
-## 6. PowerShell native (not built yet)
+## 6. PowerShell native
 
-Skipped until the daemon and `goh` build on Windows. To be checked then:
+The daemon and `goh` talk over a Unix-domain socket (Windows 10 1803+) in `%USERPROFILE%\.local\state\goh\`, not the
+named pipe the architecture documents describe: one protocol and one code path on every system, with the folder's ACL
+keeping other users out. It is not under `AppData`, which Windows redirects for programs started by a packaged app.
 
-- [ ] 6.1 `goh doctor` in PowerShell 7 and in Windows PowerShell 5.1.
-- [ ] 6.2 Tab completion through goh in both.
-- [ ] 6.3 PowerShell 7.2+: as-you-type suggestions in PSReadLine's list view, marked `[goh]`.
-- [ ] 6.4 The popup at the cursor for PowerShell's menu, with the same checks as 5.3 to 5.17.
-- [ ] 6.5 The daemon starts on its own at the first Tab and survives closing the tab that started it.
-- [ ] 6.6 Execution policy `Restricted` (Windows PowerShell 5.1's default): goh says how to allow the profile, and
-      changes nothing itself.
+Install first (section 7), then in a new Windows Terminal tab:
 
-## 7. Installer (not built yet)
+- [ ] 6.1 `goh doctor` in PowerShell 7 and in Windows PowerShell 5.1: no `fail` lines.
+- [ ] 6.2 Type `git ch` slowly: the popup opens by itself under the cursor and narrows. ↑↓ move, Tab takes, Esc closes,
+      Enter on an untouched menu runs the line, Enter after moving takes the item and runs it. Then the checks 5.7, 5.8
+      and 5.10 to 5.17.
+- [ ] 6.3 `ls ` on a folder, then →: its entries show under it with tree lines; ← goes back. `cd ` on a folder with a
+      space in its name writes it with a backtick before the space.
+- [ ] 6.4 Typing speed: type a long command quickly and paste one: no key is lost or late.
+- [ ] 6.5 The daemon starts on its own and survives closing the tab that started it.
+- [ ] 6.6 `$env:GOH_DISPLAY = 'inline'` in the profile, new tab: a box is drawn under the line, also at the bottom of
+      the window. The same in VS Code's terminal.
+- [ ] 6.7 With `privacy.recordCommands`: run two commands, then ↑ at an empty prompt lists them; Enter runs one.
+- [ ] 6.8 Your own prompt (oh-my-posh) and key bindings still work; `goh-unload` gives everything back.
+- [ ] 6.9 PowerShell 7.2+: the best line shows as ghost text and → takes it.
 
-Skipped until `install.ps1` and the Windows packages exist. To be checked then:
+**Report**: `goh doctor --report`, `goh logs`, the step that failed, a screenshot.
 
-- [ ] 7.1 `irm <url>/install.ps1 | iex` installs goh for Windows and for the default WSL distro.
-- [ ] 7.2 `curl ... | sh` inside WSL installs goh in the distro and `goh-popup.exe` on Windows.
-- [ ] 7.3 The SHA-256 of each download is checked; a corrupted file stops the install.
-- [ ] 7.4 Both PowerShell profiles (5.1 and 7) get exactly one goh block.
-- [ ] 7.5 `--uninstall` from either side removes both sides, and nothing else.
-- [ ] 7.6 Interop off in the distro: the WSL install succeeds and prints the PowerShell command for the Windows side.
+## 7. Installer
+
+Until a release carries the Windows package, run from a checkout:
+`powershell -ExecutionPolicy Bypass -File .\install.ps1 -FromSource`.
+
+- [ ] 7.1 `irm https://raw.githubusercontent.com/caophuoclong/goh/main/install.ps1 | iex` (after the release) installs
+      goh; `Get-Command goh` in a new tab shows `%LOCALAPPDATA%\Programs\goh\goh.exe`.
+- [ ] 7.2 A package that does not match its `.sha256` stops the install with `does not match its SHA-256`.
+- [ ] 7.3 Both PowerShell profiles (5.1 and 7) get exactly one goh block, also after installing twice.
+- [ ] 7.4 Execution policy `Restricted` (Windows PowerShell 5.1's default): the installer leaves that profile alone,
+      says how to allow it, and changes no policy.
+- [ ] 7.5 `-Uninstall` removes the programs, the `PATH` entry and the profile blocks, and nothing else.
+- [ ] 7.6 `-Wsl` also installs goh in the default WSL distro.
+
+Not built: `install.sh` inside WSL does not install the Windows side, and uninstalling from one side leaves the other.
 
 ## Done
 
-- [ ] Sections 0 to 5 pass, or each failure is reported with its step number.
+- [ ] Sections 0 to 7 pass, or each failure is reported with its step number.

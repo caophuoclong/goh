@@ -3,7 +3,7 @@ id: history-suggestions
 title: History lines and the next command
 status: experimental
 since: 1.6.0
-updated: 2026-11-11
+updated: 2026-12-08
 area: core
 shells: [zsh, bash]
 settings: [privacy.recordCommands, display.predict]
@@ -33,12 +33,14 @@ usually comes next at an empty prompt, and remembers the values you gave an opti
 
 ## Limits
 
-- Off by default. zsh only for ghost text, prediction and the ↑ menu.
+- Off by default. Ghost text and prediction are zsh only; the ↑ menu is in zsh and in PowerShell on Windows, which
+  reads PSReadLine's history file as zsh reads its own.
 - Masked lines are zsh only (the other shells show what they insert), never predicted, and never give option values.
   A line that looks secret with nothing goh can mask (`kubectl get secret web`) is not offered.
 
 ## Changes
 
+- unreleased: PowerShell on Windows records commands, reads PSReadLine's history and opens it with ↑.
 - unreleased: ↑ at an empty prompt opens the history as a menu, newest first (#68).
 - unreleased: the zsh history is read from the shell's `$HISTFILE` even when it is not exported (`HISTFILE=~/.histfile`).
 - unreleased: lines with a secret from the zsh history are offered with the secret shown as `****`.

@@ -56,7 +56,7 @@ jobs:
       - run: cargo run --release --locked -p goh-core --example bench
 
   windows:
-    name: Windows popup (test, release build)
+    name: Windows (test, package, install)
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -68,19 +68,31 @@ jobs:
         shell: pwsh
         run: |
           $failed = $false
-          foreach ($f in 'packaging/windows/install-test-kit.ps1', 'crates/goh-popup/tools/overlay-demo.ps1') {
+          foreach ($f in 'install.ps1', 'scripts/package.ps1', 'adapters/powershell/goh.ps1', 'packaging/windows/install-test-kit.ps1', 'crates/goh-popup/tools/overlay-demo.ps1') {
             $errors = $null
             [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f).Path, [ref]$null, [ref]$errors)
             if ($errors) { $errors | ForEach-Object { "${f}: $_" }; $failed = $true }
           }
           if ($failed) { exit 1 }
-      # Only these crates build on Windows so far; the daemon and goh are Unix-only.
-      - run: cargo test --locked -p goh-anchor -p goh-popup -p goh-theme
-      - run: cargo build --release --locked -p goh-popup
+      - run: cargo test --locked --workspace
+      - name: Package
+        shell: pwsh
+        run: scripts/package.ps1 "dev-$($env:GITHUB_SHA.Substring(0, 7))"
+      - name: Install the package with Windows PowerShell, start the daemon, uninstall
+        shell: powershell
+        run: |
+          $env:GOH_BIN = Join-Path $env:RUNNER_TEMP 'goh bin'
+          $env:GOH_RC = Join-Path $env:RUNNER_TEMP 'profile.ps1'
+          $zip = (Get-Item dist\goh-*-x86_64-pc-windows-msvc.zip).FullName
+          .\install.ps1 -Package $zip -NoPath
+          & "$env:GOH_BIN\goh.exe" doctor --test
+          if ($LASTEXITCODE -ne 0) { throw 'goh doctor --test failed' }
+          .\install.ps1 -Uninstall -NoPath
+          if (Test-Path $env:GOH_BIN) { throw 'the uninstall left files behind' }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: goh-popup-x86_64-pc-windows-msvc
-          path: target/release/goh-popup.exe
+          path: target/x86_64-pc-windows-msvc/release/goh-popup.exe
           if-no-files-found: error
 
   wsl-package:

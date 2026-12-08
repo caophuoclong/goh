@@ -2,7 +2,6 @@
 //! directory-history queries. No shell, spec scripts, or buffer text reaches a subprocess.
 use std::collections::HashMap;
 use std::io::{ErrorKind, Read};
-use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Condvar, Mutex};
@@ -59,7 +58,8 @@ impl Default for Providers {
             kubectl: PathBuf::from("kubectl"),
             tmux: PathBuf::from("tmux"),
             systemctl: PathBuf::from("systemctl"),
-            ps: PathBuf::from("ps"),
+            // Windows has no `ps`; `tasklist` lists the same.
+            ps: PathBuf::from(if cfg!(windows) { "tasklist" } else { "ps" }),
             visits: crate::visits::path(),
             home: std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default(),
             cache: Mutex::new(HashMap::new()),
@@ -181,6 +181,7 @@ fn query(docker: &Path, provider: Provider, timeout: Duration, dir: &Path) -> Op
         Provider::TmuxSessions => &["list-sessions", "-F", "#{session_name}:#{session_windows} windows#{?session_attached, attached,}"],
         Provider::TmuxWindows => &["list-windows", "-a", "-F", "#{session_name}:#{window_index} #{window_name}"],
         Provider::SystemdUnits => &["list-units", "--all", "--plain", "--no-legend", "--no-pager", "--full"],
+        Provider::Processes | Provider::ProcessNames if cfg!(windows) => &["/NH", "/FO", "CSV"],
         Provider::Processes | Provider::ProcessNames => &["-A", "-o", "pid=,comm="],
         Provider::FrecentDirs => &["query", "--list"],
         // Read from files by `sources`, never queried through a program.
@@ -198,13 +199,7 @@ fn query(docker: &Path, provider: Provider, timeout: Duration, dir: &Path) -> Op
         .spawn()
         .ok()?;
     let result = (|| {
-        let mut stdout = child.stdout.take()?;
-        let fd = stdout.as_raw_fd();
-        // SAFETY: our live pipe FD; preserve flags and add nonblocking reads to enforce the deadline.
-        let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
-        if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
-            return None;
-        }
+        let mut stdout = Pipe::new(child.stdout.take()?)?;
         let start = Instant::now();
         let mut bytes = Vec::new();
         loop {
@@ -229,14 +224,14 @@ fn query(docker: &Path, provider: Provider, timeout: Duration, dir: &Path) -> Op
                 }
                 // Drain bytes written between the last read and process exit; never wait on a
                 // descendant holding the pipe. A complete JSON row is required by the parser.
-                let mut tail = Vec::new();
-                stdout
-                    .take((MAX_BYTES - bytes.len() + 1) as u64)
-                    .read_to_end(&mut tail)
-                    .ok()?;
-                bytes.extend(tail);
-                if bytes.len() > MAX_BYTES {
-                    return None;
+                loop {
+                    match stdout.read(&mut chunk) {
+                        Ok(0) => break,
+                        Ok(n) if bytes.len() + n <= MAX_BYTES => bytes.extend_from_slice(&chunk[..n]),
+                        Err(e) if e.kind() == ErrorKind::WouldBlock => break,
+                        Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                        _ => return None,
+                    }
                 }
                 return String::from_utf8(bytes).ok();
             }
@@ -250,6 +245,63 @@ fn query(docker: &Path, provider: Provider, timeout: Duration, dir: &Path) -> Op
     let _ = child.kill();
     let _ = child.wait();
     result
+}
+
+/// A child's output, read without ever waiting: `WouldBlock` while there is nothing to take.
+struct Pipe(std::process::ChildStdout);
+
+#[cfg(unix)]
+impl Pipe {
+    fn new(stdout: std::process::ChildStdout) -> Option<Pipe> {
+        let fd = std::os::fd::AsRawFd::as_raw_fd(&stdout);
+        // SAFETY: our live pipe FD; preserve flags and add nonblocking reads to enforce the deadline.
+        let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+        if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
+            return None;
+        }
+        Some(Pipe(stdout))
+    }
+
+    fn read(&mut self, chunk: &mut [u8]) -> std::io::Result<usize> {
+        self.0.read(chunk)
+    }
+}
+
+#[cfg(windows)]
+impl Pipe {
+    fn new(stdout: std::process::ChildStdout) -> Option<Pipe> {
+        Some(Pipe(stdout))
+    }
+
+    fn read(&mut self, chunk: &mut [u8]) -> std::io::Result<usize> {
+        use std::os::windows::io::AsRawHandle;
+        use windows::Win32::Foundation::HANDLE;
+        use windows::Win32::System::Pipes::PeekNamedPipe;
+        let mut waiting = 0u32;
+        // SAFETY: our live pipe handle; nothing is copied out, only the count of waiting bytes.
+        let peeked = unsafe { PeekNamedPipe(HANDLE(self.0.as_raw_handle()), None, 0, None, Some(&mut waiting), None) };
+        match peeked {
+            // The writer closed its end: the output is complete.
+            Err(_) => Ok(0),
+            Ok(()) if waiting == 0 => Err(ErrorKind::WouldBlock.into()),
+            Ok(()) => {
+                let n = chunk.len().min(waiting as usize);
+                self.0.read(&mut chunk[..n])
+            }
+        }
+    }
+}
+
+/// `"name.exe","pid",...` lines of `tasklist` as the `pid name` lines of `ps`.
+fn from_tasklist(csv: &str) -> String {
+    csv.lines()
+        .filter_map(|line| {
+            let mut fields = line.strip_prefix('"')?.split("\",\"");
+            let (name, pid) = (fields.next()?, fields.next()?);
+            let name = name.strip_suffix(".exe").unwrap_or(name);
+            Some(format!("{pid} {name}\n"))
+        })
+        .collect()
 }
 
 fn parse(provider: Provider, text: &str) -> Vec<Suggestion> {
@@ -331,6 +383,13 @@ fn parse(provider: Provider, text: &str) -> Vec<Suggestion> {
         // `  PID COMMAND`: the command is a name on Linux (kernel threads have a `/` in it: `kworker/0:1`) and an absolute
         // path on macOS; only a path is cut down to its last part.
         let mut seen = std::collections::HashSet::new();
+        let converted;
+        let text = if cfg!(windows) {
+            converted = from_tasklist(text);
+            &converted
+        } else {
+            text
+        };
         return text
             .lines()
             .take(10000)
@@ -356,7 +415,7 @@ fn parse(provider: Provider, text: &str) -> Vec<Suggestion> {
         return text
             .lines()
             .take(5000)
-            .filter(|l| l.starts_with('/') && l.len() <= 1024 && !l.chars().any(char::is_control) && seen.insert(*l))
+            .filter(|l| Path::new(l).has_root() && l.len() <= 1024 && !l.chars().any(char::is_control) && seen.insert(*l))
             .map(|l| Suggestion { name: l.to_owned(), description: None, insert_value: None })
             .collect();
     }
@@ -406,7 +465,7 @@ fn parse(provider: Provider, text: &str) -> Vec<Suggestion> {
         .collect()
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
@@ -672,5 +731,14 @@ mod tests {
         for p in [Provider::TmuxSessions, Provider::TmuxWindows, Provider::SystemdUnits, Provider::Processes, Provider::ProcessNames] {
             assert!(providers.values(p, Path::new("/")).is_empty(), "{p:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tasklist_tests {
+    #[test]
+    fn tasklist_lines_read_as_ps_lines() {
+        let csv = "\"code.exe\",\"4120\",\"Console\",\"1\",\"90,000 K\"\r\n\"System\",\"4\",\"Services\",\"0\",\"8 K\"\r\nINFO: none\r\n";
+        assert_eq!(super::from_tasklist(csv), "4120 code\n4 System\n");
     }
 }

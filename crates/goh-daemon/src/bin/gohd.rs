@@ -8,6 +8,7 @@ use goh_core::Engine;
 use goh_daemon::{log, paths, server::Server, specs};
 
 fn main() -> ExitCode {
+    goh_daemon::sys::init();
     let mut socket = paths::socket_path();
     let mut spec_dir = specs::default_dir();
     let mut args = std::env::args().skip(1);

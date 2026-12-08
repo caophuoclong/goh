@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://github.com/caophuoclong/goh/releases"><img src="https://img.shields.io/github/v/release/caophuoclong/goh" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License"></a>
-  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey" alt="macOS and Linux">
+  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey" alt="macOS, Linux and Windows">
 </p>
 
 <p align="center">
@@ -29,8 +29,9 @@
 - **A warning before the damage.** `git push --force` shows `⚠ overwrites the remote branch`, and `kubectl delete`
   says which context it acts on.
 - **Forgives slips.** `git chekcout` still finds `checkout`.
-- **Works in your shell and terminal.** zsh, bash, PowerShell and Nushell, in your terminal's own colours. In zsh the
-  menu is a popup at the cursor where the terminal allows it, and a framed box under the word everywhere else.
+- **Works in your shell and terminal.** zsh on macOS and Linux, PowerShell on Windows, plus bash and Nushell, in your
+  terminal's own colours. In zsh and PowerShell the menu is a popup at the cursor where the terminal allows it, and a
+  framed box everywhere else.
 - **Stays on your machine.** No account, no cloud. Command text never leaves your computer, and history
   suggestions are opt-in, with secrets shown as `****`.
 
@@ -39,19 +40,20 @@ you type. It reproduces what Fig was useful for, not its branding, and has no de
 
 ## Get started
 
+**macOS and Linux**, in your terminal:
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/caophuoclong/goh/main/install.sh | sh
 ```
 
-or with Homebrew:
+**Windows**, in PowerShell:
 
-```bash
-brew install caophuoclong/tap/goh && goh setup
+```powershell
+irm https://raw.githubusercontent.com/caophuoclong/goh/main/install.ps1 | iex
 ```
 
-Open a new terminal and type `git ch`. On macOS the popup needs the Accessibility permission: `goh doctor --fix` opens
-the settings for it.
-More ways to install are in [Install](#install).
+Open a new terminal and type `git ch`. Details for each system are in [Install](#install), and the keys in
+[Using goh](#using-goh).
 
 ## See it in a real terminal
 
@@ -78,7 +80,9 @@ private demo environment.
 | zsh in tmux, screen, native Wayland | the floating framed box | nothing |
 | zsh over ssh | the popup on the machine you connected from (`goh ssh`), else the floating box | goh on the machine you connect from, and on the host (`goh ssh` offers a copy) |
 | bash with ble.sh | ble.sh's menu with descriptions, opening as you type | bash 4+ and ble.sh |
-| PowerShell 7.2+ | PSReadLine's prediction list, as you type | PSReadLine 2.2.2+ |
+| PowerShell in Windows Terminal (5.1 and 7) | a popup at the cursor, as you type | Windows 10 1803+ |
+| PowerShell in other Windows consoles | a framed box under the line, as you type | Windows 10 1803+ |
+| PowerShell 7.2+ on macOS and Linux | PSReadLine's prediction list, as you type | PSReadLine 2.2.2+ |
 | Nushell | a bordered menu that opens at each new word | the `goh-ui` line in `config.nu` after `source goh.nu` |
 | bash without ble.sh, fish, elvish, xonsh | the shell's own completion list on Tab, filled by goh | nothing |
 
@@ -156,45 +160,117 @@ Your snippets go in `~/.config/goh/snippets.json`: `[{"name":"gcm","template":"g
 
 ## Install
 
-Pick one. None needs the source.
+Pick one. None needs the source, except the last.
 
 | How | Command |
 |---|---|
 | Install script (macOS, Linux) | `curl -fsSL https://raw.githubusercontent.com/caophuoclong/goh/main/install.sh \| sh` |
-| Homebrew | `brew install caophuoclong/tap/goh && goh setup` |
-| By hand | download `goh-<version>-<target>.tar.gz` from the [releases](https://github.com/caophuoclong/goh/releases), check it against `SHA256SUMS`, put `bin/*` on your `PATH` |
-| From source | `cargo install --git https://github.com/caophuoclong/goh goh-daemon goh-popup`, or `./install.sh --from-source` |
+| Install script (Windows) | `irm https://raw.githubusercontent.com/caophuoclong/goh/main/install.ps1 \| iex` |
+| Homebrew (macOS, Linux) | `brew install caophuoclong/tap/goh && goh setup` |
+| By hand | download the package for your system from the [releases](https://github.com/caophuoclong/goh/releases), check it against `SHA256SUMS`, put `bin/*` on your `PATH`, run `goh setup` |
+| From source | see [Build from source](#build-from-source) |
 
-Packages exist for macOS (Apple silicon and Intel) and Linux (x86-64 and ARM). Both include `goh-popup`. Linux can use a verified X11/AT-SPI caret path;
-unsupported terminals and native Wayland use inline. See [Linux popup support](docs/linux-popup.md).
+Packages exist for macOS (Apple silicon and Intel), Linux (x86-64 and ARM) and Windows (x86-64, also used on ARM). All
+include `goh-popup`.
 
-The install script downloads the package for your system, checks its SHA-256, puts `goh`, `gohd` and `goh-popup` in
-`~/.local/bin` (`GOH_BIN` changes it) and adds one marked block to your `~/.zshrc`, `~/.bashrc` or fish `config.fish`
-that puts that folder on `PATH` and loads the adapter. `--version 1.2.3` picks a release; re-running updates;
-`--uninstall` removes the binaries and exactly that block; `--no-rc` leaves your shell files alone.
-
-### Linux
-
-The install script picks the x86-64 or ARM package by itself:
+### macOS
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/caophuoclong/goh/main/install.sh | sh
 ```
 
-Then open a new terminal. Pass options after `sh -s --`, for example a fixed release:
+1. Open a new terminal.
+2. Run `goh doctor --fix`. It opens the settings for the Accessibility permission, which the popup needs. Without it
+   the menu is drawn as a box inside the terminal.
+3. Type `git ch`.
+
+### Linux
+
+The script picks the x86-64 or ARM package by itself:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/caophuoclong/goh/main/install.sh | sh -s -- --version 1.8.0
+curl -fsSL https://raw.githubusercontent.com/caophuoclong/goh/main/install.sh | sh
 ```
 
-Homebrew on Linux works too (`brew install caophuoclong/tap/goh && goh setup`). Suggestions work in any terminal;
-the floating popup at the cursor needs X11 or XWayland, a terminal that exports `WINDOWID` and exposes AT-SPI
-accessibility over D-Bus, and the `libxkbcommon-x11` and EGL/OpenGL libraries. Native Wayland, SSH, tmux and screen
-use the inline menu. `goh-popup --probe` explains the choice; see [Linux popup support](docs/linux-popup.md).
+Open a new terminal and type `git ch`. Suggestions work in any terminal; the popup at the cursor needs X11 or
+XWayland, a terminal that exports `WINDOWID` and exposes AT-SPI accessibility over D-Bus, and the `libxkbcommon-x11`
+and EGL/OpenGL libraries. Native Wayland, tmux and screen use the box inside the terminal. `goh-popup --probe`
+explains the choice; see [Linux popup support](docs/linux-popup.md).
 
-Over SSH the popup works too: in a shell with the zsh adapter, `ssh` runs through `goh ssh` (`popup.overSsh` in
-`goh config` turns that off; your own `ssh` alias or function always wins), and the remote zsh's menus are drawn
-here, at the caret of the terminal you typed it in. One connection does everything, so you sign in once:
+### Windows
+
+Needs Windows 10 1803 or newer, and Windows PowerShell 5.1 (built in) or PowerShell 7.
+
+```powershell
+irm https://raw.githubusercontent.com/caophuoclong/goh/main/install.ps1 | iex
+```
+
+1. Open a new Windows Terminal tab.
+2. Type `git ch`. In Windows Terminal the menu is a popup at the cursor; in VS Code's terminal and other consoles it is
+   a box under the line.
+3. `goh doctor` says what works; `goh-status` says what this PowerShell loaded.
+
+The script puts `goh.exe`, `gohd.exe` and `goh-popup.exe` in `%LOCALAPPDATA%\Programs\goh`, adds that folder to your
+user `PATH`, and adds one marked block to your PowerShell profile. It never changes the execution policy: where the
+policy would not run a profile (`Restricted`, the Windows default), it says so. Allow your own scripts, then add the
+block:
+
+```powershell
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+```
+
+```powershell
+goh setup --shell pwsh --rc $PROFILE
+```
+
+If the release has no Windows package, the script builds from source, which needs
+[git](https://git-scm.com), [Rust](https://rustup.rs) and the Visual Studio C++ build tools. Options such as
+`-Version`, `-NoProfile` or `-Uninstall` need the script as a file:
+
+```powershell
+irm https://raw.githubusercontent.com/caophuoclong/goh/main/install.ps1 -OutFile install.ps1
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Version 1.2.3
+```
+
+**zsh in WSL** is the Linux install, run inside WSL. For the popup at the cursor in Windows Terminal, `goh-popup.exe`
+must also be on the Windows side: install on Windows as above, or add `-Wsl` to do both at once.
+
+Not on native Windows: `goh ssh`, and the next-command prediction (`display.predict`). Windows PowerShell 5.1 has no
+ghost text.
+
+### Update and uninstall
+
+| | macOS, Linux | Windows |
+|---|---|---|
+| Update | run the install command again (Homebrew: `brew upgrade goh`) | run the install command again |
+| A given release | `... \| sh -s -- --version 1.2.3` | `.\install.ps1 -Version 1.2.3` |
+| Uninstall | `... \| sh -s -- --uninstall` (Homebrew: `goh setup --uninstall && brew uninstall goh`) | `.\install.ps1 -Uninstall` |
+
+Uninstalling removes the programs and exactly the block goh added. Your specs and settings in `~/.config/goh` stay.
+After an update, `goh doctor --fix` restarts a daemon that is still the old version.
+
+### Shell setup
+
+The install scripts do this for you. Homebrew and manual installs do not edit your shell files, so run once, then open
+a new terminal:
+
+```bash
+goh setup              # adds one marked block to ~/.zshrc, ~/.bashrc or fish's config.fish
+goh setup --dry-run    # shows what it would write
+goh setup --uninstall  # removes exactly that block
+```
+
+By hand instead: `eval "$(goh init zsh)"` in `~/.zshrc` after compinit (bash: `goh init bash`, fish:
+`goh init fish | source`).
+
+### Over SSH (zsh)
+
+In a shell with the zsh adapter, `ssh` runs through `goh ssh` (`popup.overSsh` in `goh config` turns that off; your own
+`ssh` alias or function always wins), and the remote zsh's menus are drawn here, at the caret of the terminal you typed
+it in. One connection does everything, so you sign in once:
 - A host with goh uses its own; it needs this version or newer, and its sshd must accept `LC_*` variables (Debian
   and Ubuntu do; the forwarded socket's path travels in `LC_GOH_POPUP`).
 - A host whose login shell is zsh and that has no goh is offered a copy, in a highlighted question asked once per
@@ -207,22 +283,46 @@ here, at the caret of the terminal you typed it in. One connection does everythi
 - `ssh host command`, `-N`, `-f` and the like are plain ssh, as are hosts with another login shell (bash only
   completes on Tab). Inside tmux or screen on the host the menu stays inline.
 
-Homebrew and manual installs do not edit your shell files (Homebrew never does). Run once, then open a new terminal:
-
-```bash
-goh setup              # adds one marked block to ~/.zshrc, ~/.bashrc or fish's config.fish
-goh setup --dry-run    # shows what it would write
-goh setup --uninstall  # removes exactly that block
-```
-
-By hand instead: `eval "$(goh init zsh)"` in `~/.zshrc` after compinit (bash: `goh init bash`, fish: `goh init fish | source`).
-
 Releases are versioned automatically from commit messages: see [CONTRIBUTING.md](CONTRIBUTING.md) and [RELEASING.md](RELEASING.md).
+
+## Using goh
+
+Just type: the menu opens and narrows as you go. These keys work in zsh (macOS, Linux) and PowerShell (Windows).
+
+| Key, with the menu open | What it does |
+|---|---|
+| ↑ ↓, Shift+Tab | move the highlight |
+| Tab | insert the highlighted suggestion |
+| → | insert it; on a folder, open it as a tree |
+| ← | go back out of a folder; elsewhere, close the menu and move the cursor |
+| Enter | after moving, or with one suggestion: insert it and run the line. Otherwise run the line as typed |
+| Esc | close the menu |
+
+bash, fish and Nushell use their own menus and keys; see [Where the menu appears](#where-the-menu-appears).
+
+| Command | What it does |
+|---|---|
+| `goh config` | open the settings file (`~/.config/goh/config.json`) |
+| `goh doctor` | check the installation |
+| `goh spec gen <program>` | make a spec for a program goh does not know, from its `--help` |
+| `goh forget` | delete the recorded command history |
+| `goh update` | check for a newer release |
+
+Some settings worth knowing:
+
+- `privacy.recordCommands: true` finishes lines from your history, and ↑ at an empty prompt lists them (see
+  [Privacy](#privacy)).
+- `display.live: false` opens the menu only on Tab.
+- `display.enterRuns: false` makes Enter only insert.
+- `updates.check: true` tells you when a newer release exists.
+
+A change to `display.*` applies to new shells.
 
 ## Troubleshooting
 
 ```bash
 goh doctor            # what works and what does not, with the fix for each
+goh-status            # in zsh or PowerShell: what this shell loaded
 goh doctor --fix      # start or restart the daemon, open the macOS Accessibility settings
 goh doctor --test     # also ask the daemon to complete `git chec` and time the answer
 goh doctor --report   # a summary to paste into an issue: versions and checks, your home shown as ~, no command text
@@ -246,7 +346,23 @@ to macOS after each rebuild: remove its old **Goh** (or **goh-popup**) entries u
 allow it again.
 `goh doctor` still reports the terminal's own permission.
 
-## Quick start (from source, without installing)
+## Build from source
+
+Needs [Rust](https://rustup.rs); on Windows also the Visual Studio C++ build tools.
+
+To build and install, from a checkout:
+
+```bash
+./install.sh --from-source
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -FromSource
+```
+
+The first is for macOS and Linux, the second for Windows.
+
+To try it without installing:
 
 ```bash
 cargo build
@@ -259,7 +375,10 @@ source adapters/zsh/goh.zsh
 source adapters/bash/goh.bash
 ```
 
-Then type `git ch` and press Tab, or just keep typing in zsh, where live mode is on by default.
+```powershell
+cargo build; $env:PATH = "$PWD\target\debug;$env:PATH"; . .\adapters\powershell\goh.ps1
+```
+
 `gohd` starts on demand. Put your own specs in `~/.config/goh/specs/`.
 
 See the [zsh](adapters/zsh/README.md) and [bash](adapters/bash/README.md) adapter READMEs for key
@@ -275,16 +394,17 @@ bindings and options, and [docs/docs/](docs/docs/00-vision.md) for design and st
 | `crates/goh-anchor` | Finds the cursor position for popup placement |
 | `crates/goh-theme` | Terminal color detection |
 | `crates/goh-shells` | Shell integration helpers |
-| `adapters/zsh`, `adapters/bash` | Shell adapters |
+| `adapters/` | Shell adapters |
 | `tools/import-specs` | Imports Fig-style specs into goh's format |
 | `docs/` | Vision, PRD, architecture, design system, spike results |
 
 ## Status
 
-Version 2.1 (see [CHANGELOG.md](CHANGELOG.md)). zsh on macOS and Linux is the main target and is tested on a real
-pseudo-terminal in CI; bash (with and without ble.sh), fish and Nushell have tests in CI too. The PowerShell test
-runs wherever pwsh 7.2+ is installed. The PowerShell, Nushell, elvish and xonsh adapters are experimental, and elvish
-and xonsh are untested. Each feature's state is in [docs/features](docs/features/README.md).
+See [CHANGELOG.md](CHANGELOG.md) for releases. zsh on macOS and Linux is the main target and is tested on a real
+pseudo-terminal in CI; bash (with and without ble.sh), fish and Nushell have tests in CI too, and Windows is built,
+tested and installed there. The PowerShell predictor test runs wherever pwsh 7.2+ is installed. The PowerShell,
+Nushell, elvish and xonsh adapters are experimental, and elvish and xonsh are untested. Each feature's state is in
+[docs/features](docs/features/README.md).
 
 ```bash
 cargo test

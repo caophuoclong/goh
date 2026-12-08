@@ -1,7 +1,12 @@
 //! Minimal shell-word tokenizer for the text before the cursor.
 //!
 //! No glob, variable or command substitution. Anything we do not understand
-//! (unterminated quote, trailing backslash) yields `None` so the engine stays silent.
+//! (unterminated quote, trailing escape) yields `None` so the engine stays silent.
+//!
+//! A daemon serves the shells of its own system, so on Windows the words are PowerShell's: a backtick escapes and a
+//! backslash is an ordinary character (it separates folders).
+
+pub const ESCAPE: char = if cfg!(windows) { '`' } else { '\\' };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Token {
@@ -51,12 +56,12 @@ pub fn parse(prefix: &str) -> Option<Parsed> {
         } else if let Some(q) = quote {
             if c == q {
                 quote = None;
-            } else if c == '\\' && q == '"' {
+            } else if c == ESCAPE && q == '"' {
                 escaped = true;
             } else {
                 word.value.push(c);
             }
-        } else if c == '\\' {
+        } else if c == ESCAPE {
             escaped = true;
         } else if c == '\'' || c == '"' {
             quote = Some(c);
@@ -85,7 +90,7 @@ pub fn word_tail(suffix: &str) -> usize {
     for (i, c) in suffix.char_indices() {
         if escaped {
             escaped = false;
-        } else if c == '\\' {
+        } else if c == ESCAPE {
             escaped = true;
         } else if c.is_whitespace() {
             return i;
@@ -116,6 +121,16 @@ mod tests {
         assert_eq!((p.current.start, p.current.end), (4, 4));
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn windows_paths_keep_their_backslashes_and_a_backtick_escapes() {
+        assert_eq!(parse(r"cat src\ma").unwrap().current.value, r"src\ma");
+        assert_eq!(parse("cat My` Pro").unwrap().current.value, "My Pro");
+        assert!(parse("echo hi`").is_none());
+        assert_eq!(word_tail("a` b c"), 4);
+    }
+
+    #[cfg(unix)]
     #[test]
     fn escaped_space_stays_in_token() {
         let p = parse(r"cat My\ Pro").unwrap();
@@ -123,6 +138,7 @@ mod tests {
         assert_eq!(p.current.start, 4);
     }
 
+    #[cfg(unix)]
     #[test]
     fn unterminated_quote_or_backslash_is_conservative() {
         assert!(parse("echo \"hi").is_none());
@@ -136,6 +152,7 @@ mod tests {
         assert_eq!(p.current.value, "gi");
     }
 
+    #[cfg(unix)]
     #[test]
     fn tail_respects_escapes() {
         assert_eq!(word_tail(r"jects rest"), 5);

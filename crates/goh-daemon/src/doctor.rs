@@ -74,6 +74,8 @@ pub struct Inputs {
     pub multiplexer: Option<&'static str>,
     /// WSL in a Windows Terminal pane: the popup is the Windows program, `goh-popup.exe`.
     pub wsl_terminal: bool,
+    /// Windows itself, in a Windows Terminal pane: `goh-popup.exe` draws the popup for PowerShell's Tab menu.
+    pub windows_terminal: bool,
     /// `None`: no such permission on this platform.
     pub accessibility: Option<bool>,
     pub zoxide: bool,
@@ -107,7 +109,10 @@ fn adapter_check(shell: &str, i: &Inputs) -> Check {
         Adapter::Loaded => check(Level::Ok, "shell", format!("{shell}: adapter loaded here (by hand: {file} has no `goh setup` block)"), None),
         Adapter::Inherited => check(Level::Info, "shell", format!("{shell}: goh is loaded in a parent shell; run `goh doctor` at your prompt to check this one"), None),
         Adapter::Absent if in_rc => check(Level::Warn, "shell", format!("{shell}: {file} loads goh, but this shell started without it: open a new terminal or run `exec $SHELL`"), None),
-        Adapter::Absent => check(Level::Warn, "shell", format!("{shell}: the adapter is not loaded and {file} has no goh block: run `goh setup`, then open a new terminal"), None),
+        Adapter::Absent => {
+            let setup = if shell == "pwsh" { "goh setup --shell pwsh --rc $PROFILE" } else { "goh setup" };
+            check(Level::Warn, "shell", format!("{shell}: the adapter is not loaded and {file} has no goh block: run `{setup}`, then open a new terminal"), None)
+        }
     }
 }
 
@@ -154,6 +159,8 @@ pub fn evaluate(i: &Inputs) -> Vec<Check> {
         out.push(check(Level::Info, "terminal", format!("inside {m}: the menu is drawn inline"), None));
     } else if i.wsl_terminal {
         out.push(check(Level::Ok, "terminal", "Windows Terminal (WSL): the popup is drawn by goh-popup.exe on Windows", None));
+    } else if i.windows_terminal {
+        out.push(check(Level::Ok, "terminal", "Windows Terminal: PowerShell's Tab menu is drawn by goh-popup.exe", None));
     } else if OVERLAY_TERMINALS.contains(&term) {
         out.push(check(Level::Ok, "terminal", format!("{term}: popup supported"), None));
     } else {
@@ -265,10 +272,53 @@ pub fn environment() -> Environment {
 }
 
 fn find_binary(name: &str, beside: Option<&Path>) -> Option<PathBuf> {
+    // `goh-popup.exe` asked for by its full name (WSL) already has the extension.
+    let name = &if name.ends_with(".exe") { name.to_string() } else { crate::sys::exe(name) };
     let beside = beside.map(|d| d.join(name)).filter(|p| p.is_file());
     beside.or_else(|| {
         std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(name)).find(|p| p.is_file())
     })
+}
+
+/// Connected with `goh ssh` from a machine that listens for the popup (never to a Windows host).
+#[cfg(unix)]
+fn relayed() -> bool {
+    std::env::var_os(crate::relay::VAR).is_some_and(|p| std::fs::metadata(p).is_ok_and(|m| std::os::unix::fs::FileTypeExt::is_socket(&m.file_type())))
+}
+
+#[cfg(windows)]
+fn relayed() -> bool {
+    false
+}
+
+/// The process that started us: the shell, when you typed `goh doctor`.
+#[cfg(unix)]
+fn parent_pid() -> u32 {
+    // SAFETY: getppid has no preconditions and cannot fail.
+    unsafe { libc::getppid() as u32 }
+}
+
+#[cfg(windows)]
+fn parent_pid() -> u32 {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
+    let own = std::process::id();
+    // SAFETY: the snapshot is closed after use; `entry` carries its size and outlives each call.
+    unsafe {
+        let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return 0 };
+        let mut entry = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut found = 0;
+        let mut next = Process32FirstW(snapshot, &mut entry);
+        while next.is_ok() {
+            if entry.th32ProcessID == own {
+                found = entry.th32ParentProcessID;
+                break;
+            }
+            next = Process32NextW(snapshot, &mut entry);
+        }
+        let _ = CloseHandle(snapshot);
+        found
+    }
 }
 
 /// Reads `GOH_ADAPTER` (`<shell>:<pid>`, exported by the adapters) against the shell that started us.
@@ -283,11 +333,38 @@ fn adapter_state(var: Option<&str>, parent: u32) -> Adapter {
 /// The startup file `goh setup` would write for this shell, and whether it already holds the block.
 fn startup_file(shell: &str) -> Option<(PathBuf, bool)> {
     let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
-    let path = env("GOH_RC").or_else(|| {
+    // PowerShell's startup file is `$PROFILE`, which only PowerShell knows: its adapter passes it on.
+    let profile = (shell == "pwsh").then(|| env("GOH_PROFILE")).flatten();
+    let holds = |p: &Path| std::fs::read_to_string(p).is_ok_and(|t| crate::setup::has_block(&t));
+    let path = env("GOH_RC").or(profile).or_else(|| {
         crate::setup::rc_path(shell, env("HOME")?.as_path(), env("ZDOTDIR").as_deref(), env("XDG_CONFIG_HOME").as_deref(), cfg!(target_os = "macos"))
-    })?;
-    let has = std::fs::read_to_string(&path).is_ok_and(|t| crate::setup::has_block(&t));
+    });
+    // Without the adapter (right after an install) look where Windows' two PowerShells keep `$PROFILE`.
+    #[cfg(windows)]
+    let path = path.or_else(|| {
+        let documents = (shell == "pwsh").then(documents_dir).flatten()?;
+        let profiles = ["WindowsPowerShell", "PowerShell"].map(|d| documents.join(d).join("Microsoft.PowerShell_profile.ps1"));
+        let with_block = profiles.iter().find(|p| holds(p)).cloned();
+        with_block.or_else(|| Some(profiles[0].clone()))
+    });
+    let path = path?;
+    let has = holds(&path);
     Some((path, has))
+}
+
+/// Your Documents folder, which may be moved (OneDrive does).
+#[cfg(windows)]
+fn documents_dir() -> Option<PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows::Win32::System::Com::CoTaskMemFree;
+    use windows::Win32::UI::Shell::{FOLDERID_Documents, SHGetKnownFolderPath, KF_FLAG_DEFAULT};
+    // SAFETY: the returned string is NUL-terminated, copied, then freed as the API asks.
+    unsafe {
+        let raw = SHGetKnownFolderPath(&FOLDERID_Documents, KF_FLAG_DEFAULT, None).ok()?;
+        let path = PathBuf::from(std::ffi::OsString::from_wide(raw.as_wide()));
+        CoTaskMemFree(Some(raw.0 as *const _));
+        Some(path)
+    }
 }
 
 pub fn gather() -> Inputs {
@@ -296,10 +373,11 @@ pub fn gather() -> Inputs {
     let env_set = |k| std::env::var_os(k).is_some();
     let wsl_terminal = env_set("WSL_DISTRO_NAME") && env_set("WT_SESSION");
     let sock = crate::paths::socket_path();
-    let daemon_running = std::os::unix::net::UnixStream::connect(&sock).is_ok();
-    // SAFETY: getppid has no preconditions and cannot fail.
-    let parent = unsafe { libc::getppid() } as u32;
+    let daemon_running = crate::sys::UnixStream::connect(&sock).is_ok();
+    let parent = parent_pid();
     let shell = std::env::var("SHELL").ok().and_then(|s| Path::new(&s).file_name().map(|n| n.to_string_lossy().into_owned()));
+    // Windows has no $SHELL: PowerShell is the shell goh supports there.
+    let shell = shell.or_else(|| cfg!(windows).then(|| "pwsh".to_string()));
     Inputs {
         adapter: adapter_state(std::env::var("GOH_ADAPTER").ok().as_deref(), parent),
         rc: shell.as_deref().filter(|s| crate::setup::supported(s)).and_then(startup_file),
@@ -313,6 +391,7 @@ pub fn gather() -> Inputs {
             .map(|n| (n, find_binary(n, exe_dir.as_deref())))
             .collect(),
         wsl_terminal,
+        windows_terminal: cfg!(windows) && env_set("WT_SESSION"),
         version: env!("CARGO_PKG_VERSION").to_string(),
         daemon_running,
         daemon_version: if daemon_running { crate::client::hello(&sock).ok().map(|(v, _)| v) } else { None },
@@ -321,7 +400,7 @@ pub fn gather() -> Inputs {
         term_program: std::env::var("TERM_PROGRAM").ok(),
         shell,
         remote: env_set("SSH_CONNECTION") || env_set("SSH_TTY"),
-        relay: std::env::var_os(crate::relay::VAR).is_some_and(|p| std::fs::metadata(p).is_ok_and(|m| std::os::unix::fs::FileTypeExt::is_socket(&m.file_type()))),
+        relay: relayed(),
         multiplexer: if env_set("TMUX") { Some("tmux") } else if env_set("STY") { Some("screen") } else { None },
         accessibility: goh_anchor::accessibility_trusted(),
         zoxide: find_binary("zoxide", None).is_some(),

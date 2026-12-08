@@ -23,7 +23,8 @@ Where the caret cannot be verified, the menu is drawn inline instead; nothing pr
 - Linux: X11 and XWayland terminals that export `WINDOWID` and expose AT-SPI, with one visible terminal widget.
 - Windows: Windows Terminal, whose cursor is read with UI Automation; the popup is `goh-popup.exe`, a window that is
   never activated, has no taskbar button and lets clicks through. It is placed at the scale of the monitor that holds
-  the cursor, and draws in the profile's font from Windows Terminal's settings. zsh in WSL uses it (see
+  the cursor, and draws in the profile's font from Windows Terminal's settings. PowerShell uses it (see
+  [powershell-adapter](powershell-adapter.md)), and so does zsh in WSL (see
   [zsh-adapter](zsh-adapter.md)) when `goh-popup.exe` is on the Windows PATH. A mouse selection in the pane, or the
   pane scrolled back, keeps the menu inline.
 - The popup never takes focus or keys; the shell keeps selection. The wheel moves the highlight (macOS).
@@ -44,12 +45,15 @@ Where the caret cannot be verified, the menu is drawn inline instead; nothing pr
 - Inline in tmux, screen, native Wayland, unverified terminals: there the menu is a floating framed box drawn by the shell
   (see [zsh-adapter](zsh-adapter.md)).
 - `goh-popup --probe` and `--resolve` explain the decision.
-- Windows: no package yet (built with cargo), and only zsh in WSL sends it menus; PowerShell keeps its own list. Over
+- Windows: menus come from zsh in WSL and from PowerShell's Tab (see [powershell-adapter](powershell-adapter.md)). Dragging
+  and the mouse wheel are not handled as on macOS. Over
   `goh ssh` from WSL the menu stays inline. [docs/windows-checklist.md](../windows-checklist.md) lists what has been
   checked on a real machine.
 
 ## Changes
 
+- unreleased: Windows: PowerShell menus open in the popup as you type, with the folder tree.
+- unreleased: Windows: PowerShell menus are drawn by the popup too; a popup that was open but invisible now shows.
 - unreleased: Windows: the popup draws at the cursor in Windows Terminal, for zsh in WSL.
 - unreleased: a dragged terminal window no longer leaves the popup lagging and jumping behind it (macOS): its position is read from the window server instead of asking the busy terminal.
 - unreleased: the popup keeps up with a dragged terminal window instead of trailing behind it (macOS).

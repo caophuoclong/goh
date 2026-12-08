@@ -2,7 +2,6 @@
 //! `PATH` are found here (one directory listing each, cached), the rest comes from the shell itself.
 
 use std::collections::{HashMap, HashSet};
-use std::os::unix::fs::PermissionsExt;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -31,13 +30,11 @@ pub fn cdpath_dirs(cdpath: &str) -> Vec<String> {
 pub fn executables(path: &str) -> Vec<String> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
-    for dir in path.split(':').filter(|d| d.starts_with('/')) {
+    for dir in std::env::split_paths(path).filter(|d| d.is_absolute()) {
         let Ok(read) = std::fs::read_dir(dir) else { continue };
         for e in read.flatten() {
-            let Ok(name) = e.file_name().into_string() else { continue };
-            // metadata() follows symlinks, as most of the entries in Homebrew's bin are.
-            let runnable = std::fs::metadata(e.path()).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
-            if runnable && usable(&name) && seen.insert(name.clone()) {
+            let Some(name) = command_name(&e) else { continue };
+            if usable(&name) && seen.insert(name.clone()) {
                 out.push(name);
                 if out.len() >= MAX_EXECUTABLES {
                     return out;
@@ -46,6 +43,24 @@ pub fn executables(path: &str) -> Vec<String> {
         }
     }
     out
+}
+
+/// The word that runs this file, if it is a program.
+#[cfg(unix)]
+fn command_name(e: &std::fs::DirEntry) -> Option<String> {
+    use std::os::unix::fs::PermissionsExt;
+    // metadata() follows symlinks, as most of the entries in Homebrew's bin are.
+    let runnable = std::fs::metadata(e.path()).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
+    runnable.then(|| e.file_name().into_string().ok()).flatten()
+}
+
+/// The word that runs this file, if it is a program: its name without the extension.
+#[cfg(windows)]
+fn command_name(e: &std::fs::DirEntry) -> Option<String> {
+    let path = e.path();
+    let extension = path.extension()?.to_str()?.to_ascii_lowercase();
+    let runnable = ["exe", "cmd", "bat", "com", "ps1"].contains(&extension.as_str()) && path.is_file();
+    runnable.then(|| path.file_stem()?.to_str().map(str::to_string)).flatten()
 }
 
 #[derive(Default)]
@@ -91,7 +106,7 @@ impl Shells {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 

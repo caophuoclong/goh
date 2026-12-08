@@ -80,7 +80,7 @@ pub fn generate(engine: &Engine, name: &str, dir: &std::path::Path) -> Result<()
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
