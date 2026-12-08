@@ -1,7 +1,7 @@
 //! One engine, per-session state, one thread per connection. Never logs buffers.
 
 use std::collections::HashMap;
-use std::os::unix::net::{UnixListener, UnixStream};
+use crate::sys::{UnixListener, UnixStream};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};

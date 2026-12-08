@@ -148,7 +148,7 @@ impl Engine {
                 let keywords = first == "cd"
                     && raw_is_plain
                     && !cur.value.is_empty()
-                    && !cur.value.contains('/')
+                    && !cur.value.contains(fsys::is_separator)
                     && toks[1..].iter().all(|t| !t.quoted && !t.value.is_empty() && !t.value.starts_with(['-', '/', '.', '~']));
                 match spec_for(&specs, first, cwd) {
                     Some(_) if keywords && !argv.is_empty() => {
@@ -485,7 +485,7 @@ impl<'a> Sink<'a> {
         for s in specs {
             self.push(&s.name, s.description.as_deref(), Kind::Command, format!("{} ", s.name), Source::Bundled, &s.name);
         }
-        if plain && self.typed.contains('/') {
+        if plain && self.typed.contains(fsys::is_separator) {
             self.files(false, &[]);
         } else if plain && !self.typed.is_empty() {
             // Not every command has a spec: offer what the shell itself can run.

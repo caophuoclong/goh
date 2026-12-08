@@ -150,6 +150,14 @@ pub fn from_help(name: &str, help: &str) -> Value {
 /// Run `<name> --help` (or `-h`) and return what it printed. Only a plain command name is accepted, it is not
 /// given to a shell, stdin is closed, and it is killed if it takes longer than a few seconds.
 pub fn run_help(name: &str) -> Result<String, String> {
+    // What to start for `name`: Windows finds only `.exe` by itself, and many tools are `.cmd` files.
+    fn program(name: &str) -> std::path::PathBuf {
+        let path = std::env::var_os("PATH").filter(|_| cfg!(windows)).unwrap_or_default();
+        std::env::split_paths(&path)
+            .flat_map(|dir| ["exe", "cmd", "bat", "com"].map(|e| dir.join(format!("{name}.{e}"))))
+            .find(|p| p.is_file())
+            .unwrap_or_else(|| name.into())
+    }
     use std::io::Read;
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
@@ -157,8 +165,9 @@ pub fn run_help(name: &str) -> Result<String, String> {
         return Err(format!("`{name}` is not a plain command name"));
     }
     let mut last = String::new();
+    let program = program(name);
     for flag in ["--help", "-h"] {
-        let mut child = Command::new(name)
+        let mut child = Command::new(&program)
             .arg(flag)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())

@@ -3,7 +3,7 @@ id: settings-file
 title: Settings file
 status: stable
 since: 1.0.0
-updated: 2026-11-07
+updated: 2026-12-08
 area: tooling
 commands: [goh config, goh config show, goh config path, goh config env]
 env: [GOH_CONFIG]
@@ -14,6 +14,7 @@ files: [~/.config/goh/config.json]
 
 `goh config` opens `~/.config/goh/config.json` (or `$GOH_CONFIG`) in `$EDITOR`, creating it on first use, and checks
 it when the editor closes. `goh config show` prints and checks it, `goh config path` says where it is.
+On Windows the file is under your user folder, and with no `$EDITOR` set it opens in Notepad.
 
 ## Behaviour
 
@@ -31,5 +32,6 @@ it when the editor closes. `goh config show` prints and checks it, `goh config p
 
 ## Changes
 
+- unreleased: `goh config` works on Windows.
 - unreleased: shorter template, one comment line per setting; the unused `configVersion` and reserved privacy keys
   are no longer written, and files in the old layout are rewritten once.

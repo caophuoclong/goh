@@ -1,4 +1,5 @@
 //! `goh` and a daemon that is missing or has died.
+#![cfg(unix)]
 
 mod common;
 

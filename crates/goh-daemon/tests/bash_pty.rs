@@ -1,6 +1,7 @@
 //! adapters/bash/goh.bash in a real bash on a pseudo-terminal: `$GOH_TEST_BASH`, else `/bin/bash` (macOS's 3.2,
 //! the oldest bash we support, even when a newer one leads PATH), else the first `bash` on PATH. Candidates arrive through bash's own programmable completion, so Tab
 //! and the candidate list are native; we check what ends up on the line by running it.
+#![cfg(unix)]
 
 mod common;
 

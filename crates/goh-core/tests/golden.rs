@@ -43,6 +43,11 @@ fn labels(buffer: &str, cwd: &Path) -> Vec<String> {
     engine().complete(buffer, buffer.len(), cwd).unwrap().into_iter().map(|c| c.label).collect()
 }
 
+/// An expected insertion, written as for a Unix shell; on Windows the escape is PowerShell's backtick.
+fn shell(s: &str) -> String {
+    if cfg!(windows) { s.replace('\\', "`") } else { s.to_string() }
+}
+
 fn here() -> PathBuf {
     std::env::temp_dir()
 }
@@ -133,11 +138,11 @@ fn filesystem_accent_folding_and_escaping() {
     let cd = engine().complete("cd tai", 6, dir.path()).unwrap();
     assert_eq!(cd.len(), 1);
     assert_eq!(cd[0].label, "Tài liệu/");
-    assert_eq!(cd[0].insert_text, r"Tài\ liệu/");
+    assert_eq!(cd[0].insert_text, shell(r"Tài\ liệu/"));
 
     let cat = engine().complete("cat My", 6, dir.path()).unwrap();
     let inserts: Vec<_> = cat.iter().map(|c| c.insert_text.as_str()).collect();
-    assert_eq!(inserts, [r"My\ Projects/", r"My\ notes.txt "]);
+    assert_eq!(inserts, [shell(r"My\ Projects/"), shell(r"My\ notes.txt ")]);
 
     assert!(labels("cat ", dir.path()).iter().all(|l| l != ".hidden"));
     assert!(labels("cat .", dir.path()).contains(&".hidden".to_string()));
@@ -149,7 +154,7 @@ fn filesystem_keeps_directory_prefix() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join("src/My Dir")).unwrap();
     let r = engine().complete("ls src/My", 9, dir.path()).unwrap();
-    assert_eq!(r[0].insert_text, r"src/My\ Dir/");
+    assert_eq!(r[0].insert_text, shell(r"src/My\ Dir/"));
     assert_eq!((r[0].replace_start_byte, r[0].replace_end_byte), (3, 9));
 }
 
@@ -298,7 +303,7 @@ fn cd_offers_frecent_directories_only_once_something_is_typed() {
     let dir = tempfile::tempdir().unwrap();
     let r = engine.complete_with("cd webcomp", 10, dir.path(), &values).unwrap();
     assert_eq!(r.candidates[0].label, "/work/apps/web components");
-    assert_eq!(r.candidates[0].insert_text, r"/work/apps/web\ components ");
+    assert_eq!(r.candidates[0].insert_text, shell(r"/work/apps/web\ components "));
     let r = engine.complete_with("cd ", 3, dir.path(), &|_, _| panic!("empty word must not query frecent dirs")).unwrap();
     assert!(r.candidates.is_empty());
 }
@@ -531,7 +536,7 @@ fn values_used_before_come_first_for_an_option_and_never_for_other_slots() {
     let at = |line: &str| engine.complete(line, line.len(), &here()).unwrap();
     let r = at("kubectl -n ");
     assert_eq!(r.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(), ["staging", "prod eu", "default"]);
-    assert_eq!(r[1].insert_text, "prod\\ eu ", "escaped like any value");
+    assert_eq!(r[1].insert_text, shell(r"prod\ eu "), "escaped like any value");
     assert_eq!(at("kubectl -n st")[0].label, "staging");
     assert!(at("kubectl ").iter().all(|c| c.label != "staging"), "only the option's own slot");
 }

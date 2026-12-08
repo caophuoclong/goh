@@ -1,5 +1,6 @@
 //! adapters/nushell/goh.nu in a real nushell on a pseudo-terminal: Space opens goh's box with the next word's
 //! candidates. Skipped (with a note) when nu or a UTF-8 locale is missing.
+#![cfg(unix)]
 
 mod common;
 

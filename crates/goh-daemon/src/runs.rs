@@ -14,7 +14,6 @@
 use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, UNIX_EPOCH};
@@ -70,13 +69,18 @@ fn unmetafy(bytes: &[u8]) -> Vec<u8> {
 
 /// Commands from a zsh history file, oldest first, with no folder. Extended lines (`: epoch:secs;command`) keep their
 /// time; plain ones are spread over the seconds before `modified`, in order. A command over several lines is left
-/// out, and so is every line [`accept`] would not keep.
-fn parse_shell_history(bytes: &[u8], modified: u64) -> Vec<Run> {
-    let text = String::from_utf8_lossy(&unmetafy(bytes)).into_owned();
+/// out, and so is every line [`accept`] would not keep. `powershell`: PSReadLine's history, plain UTF-8 where a
+/// backtick, not a backslash, carries a command on to the next line.
+fn parse_shell_history(bytes: &[u8], modified: u64, powershell: bool) -> Vec<Run> {
+    let (text, carries_on) = if powershell {
+        (String::from_utf8_lossy(bytes).into_owned(), '`')
+    } else {
+        (String::from_utf8_lossy(&unmetafy(bytes)).into_owned(), '\\')
+    };
     let mut entries: Vec<(Option<u64>, String)> = Vec::new();
     let mut continued = false;
     for line in text.lines() {
-        let was_continued = std::mem::replace(&mut continued, line.ends_with('\\'));
+        let was_continued = std::mem::replace(&mut continued, line.ends_with(carries_on));
         if was_continued || continued {
             continue;
         }
@@ -234,18 +238,18 @@ fn hide(value: &str) -> String {
 
 pub fn record(file: &Path, cwd: &str, command: &str, at: u64) -> std::io::Result<()> {
     let Some(line) = accept(command) else { return Ok(()) };
-    if !cwd.starts_with('/') || cwd.len() > 1024 || cwd.chars().any(char::is_control) {
+    if !Path::new(cwd).has_root() || cwd.len() > 1024 || cwd.chars().any(char::is_control) {
         return Ok(());
     }
     if let Some(parent) = file.parent() {
         fs::create_dir_all(parent)?;
     }
-    OpenOptions::new().create(true).append(true).mode(0o600).open(file)?.write_all(format!("{at}\t{cwd}\t{line}\n").as_bytes())?;
+    crate::sys::private(OpenOptions::new().create(true).append(true)).open(file)?.write_all(format!("{at}\t{cwd}\t{line}\n").as_bytes())?;
     if fs::metadata(file).is_ok_and(|m| m.len() > COMPACT_ABOVE) {
         let text = fs::read_to_string(file)?;
         let lines: Vec<&str> = text.lines().collect();
         let tmp = file.with_extension("tmp");
-        OpenOptions::new().create(true).write(true).truncate(true).mode(0o600).open(&tmp)?
+        crate::sys::private(OpenOptions::new().create(true).write(true).truncate(true)).open(&tmp)?
             .write_all((lines[lines.len().saturating_sub(KEEP_LINES)..].join("\n") + "\n").as_bytes())?;
         fs::rename(tmp, file)?;
     }
@@ -641,7 +645,7 @@ impl RunsCache {
         if let Some((_, runs)) = cached.as_ref().filter(|(s, _)| *s == stamp) {
             return Arc::clone(runs);
         }
-        let runs = Arc::new(fs::read(path).map(|b| parse_shell_history(&b, modified)).unwrap_or_default());
+        let runs = Arc::new(fs::read(&path).map(|b| parse_shell_history(&b, modified, path.extension().is_some_and(|e| e == "txt"))).unwrap_or_default());
         *cached = Some((stamp, Arc::clone(&runs)));
         runs
     }
@@ -701,7 +705,9 @@ mod tests {
         record(&file, "/work", "export TOKEN=abc", NOW).unwrap();
         record(&file, "relative", "ls -la", NOW).unwrap();
         assert_eq!(fs::read_to_string(&file).unwrap(), format!("{NOW}\t/work\tgit status\n"));
+        #[cfg(unix)]
         use std::os::unix::fs::PermissionsExt;
+        #[cfg(unix)]
         assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
         assert!(forget(&file).unwrap() && !forget(&file).unwrap());
     }
@@ -850,12 +856,23 @@ mod tests {
     }
 
     #[test]
+    fn powershell_history_is_plain_utf8_and_a_backtick_carries_a_line_on() {
+        let runs = parse_shell_history("git log `
+--oneline
+echo u{5403}
+cargo test
+".as_bytes(), 100, true);
+        let lines: Vec<&str> = runs.iter().map(|r| r.line.as_str()).collect();
+        assert_eq!(lines, ["echo u{5403}", "cargo test"]);
+    }
+
+    #[test]
     fn the_zsh_history_is_read_with_the_same_filters_and_no_folder() {
         let mut file = b": 1700000000:0;git status\n: 1700000100:2;brew install jq\n".to_vec();
         file.extend(b": 1700000200:0;echo \xe1\xba\x83\x81\n"); // `ạ` (E1 BA A1): zsh writes A1 as 0x83, A1 ^ 0x20
         file.extend(b": 1700000300:0;export API_KEY=abc\n: 1700000400:0;for f in *; do \\\n  echo $f\\\ndone\n");
         file.extend(b"git log --oneline\n");
-        let runs = parse_shell_history(&file, 1_800_000_000);
+        let runs = parse_shell_history(&file, 1_800_000_000, false);
         let lines: Vec<(u64, &str, &str)> = runs.iter().map(|r| (r.at, r.cwd.as_str(), r.line.as_str())).collect();
         assert_eq!(lines[..2], [(1_700_000_000, "", "git status"), (1_700_000_100, "", "brew install jq")]);
         assert_eq!(lines[2].2, "echo ạ", "unmetafied back to UTF-8");
@@ -900,7 +917,7 @@ mod tests {
 
     #[test]
     fn a_secret_from_the_shell_history_is_offered_masked_and_inserted_whole() {
-        let shell = parse_shell_history(b": 100:0;export GITHUB_TOKEN=ghp_abc\n: 300:0;export GITHUB_USER=me\n", 0);
+        let shell = parse_shell_history(b": 100:0;export GITHUB_TOKEN=ghp_abc\n: 300:0;export GITHUB_USER=me\n", 0, false);
         let all = runs(&[(200, "/a", "git status")]).with_shell_history(&shell);
         let c = candidates(&all, "export G", 8, "/a", 400);
         let shown: Vec<(&str, &str)> = c.iter().map(|c| (c.label.as_str(), c.insert_text.as_str())).collect();
@@ -911,7 +928,7 @@ mod tests {
 
     #[test]
     fn the_shell_history_counts_until_goh_keeps_its_own_record() {
-        let shell = parse_shell_history(b": 100:0;cargo build --release\n: 300:0;cargo test -p goh-core\n", 0);
+        let shell = parse_shell_history(b": 100:0;cargo build --release\n: 300:0;cargo test -p goh-core\n", 0, false);
         let own = runs(&[(200, "/a", "cargo test -p goh-core")]).with_shell_history(&shell);
         let found = own.lines_starting("cargo ", "/a", 400, 3);
         assert_eq!(found.iter().map(|s| (s.line.as_str(), s.count, s.here)).collect::<Vec<_>>(), [("cargo test -p goh-core", 1, true), ("cargo build --release", 1, false)], "the shell's line from after the record began is not counted twice");

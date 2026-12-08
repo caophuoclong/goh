@@ -5,6 +5,7 @@
 //! Adapter helper.
 //!   goh menu     --session S --cwd D --cursor-byte N --buffer B [--limit N] [--live] [--late] [--history]
 //!       --live: as-you-type; no output unless the line is a recognised command in progress
+//!       --hex: --cwd and --buffer are the hex of their UTF-8 (PowerShell mangles quotes in a program's arguments)
 //!       -> one line per candidate: start US end US cursor US kind US label US insert US description US ranges US value US used US brand
 //!          (ranges = `s-e,s-e` byte ranges of the label that matched; may be empty)
 //!          (value = `1` for an option that takes a value; used = `1` when picked before; both empty otherwise)
@@ -54,7 +55,8 @@ fn theme(args: Vec<String>) -> Option<()> {
         && matches!(mode, Mode::Auto)
         && !env_set("TMUX")
         && !env_set("STY")
-        && std::env::var("TERM").map(|t| t != "dumb").unwrap_or(false);
+        // Windows has no TERM; Windows Terminal answers the question, the old console says nothing.
+        && if cfg!(windows) { env_set("WT_SESSION") } else { std::env::var("TERM").map(|t| t != "dumb").unwrap_or(false) };
     if can_probe {
         if let Ok(r) = probe::query_colors(Duration::from_millis(100)) {
             (term.fg, term.bg, term.probed) = (r.fg, r.bg, true);
@@ -186,7 +188,8 @@ usage: goh <command>
                     report (versions and checks, your home folder shown as ~, no command text)
   logs [-n N] [--path]   the daemon's log (starts, spec warnings, refused connections, panics; never what you typed)
   setup [--shell S] [--rc FILE] [--dry-run] [--uninstall]
-                    add the adapter to your shell's startup file (zsh, bash, fish) in one marked block;
+                    add the adapter to your shell's startup file (zsh, bash, fish; pwsh with --rc $PROFILE)
+                    in one marked block;
                     --uninstall removes exactly that block
   ssh <ssh args>    ssh with the popup: menus of the remote shell are drawn here, at this terminal's caret; a zsh host
                     without goh is offered a copy, loaded for the session only (its sshd must accept LC_* variables, as
@@ -243,13 +246,13 @@ fn setup(rest: &[String]) -> bool {
             "--rc" => rc = it.next().map(PathBuf::from),
             "--dry-run" => dry = true,
             "--uninstall" => remove = true,
-            other => return fail(format!("unknown option `{other}`; usage: goh setup [--shell zsh|bash|fish] [--rc FILE] [--dry-run] [--uninstall]")),
+            other => return fail(format!("unknown option `{other}`; usage: goh setup [--shell zsh|bash|fish|pwsh] [--rc FILE] [--dry-run] [--uninstall]")),
         }
     }
     let env = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
     let shell = shell.or_else(|| env("GOH_SHELL")).or_else(|| env("SHELL").and_then(|v| Path::new(&v).file_name().map(|n| n.to_string_lossy().into_owned())));
     let Some(shell) = shell.filter(|sh| s::supported(sh)) else {
-        return fail("could not tell your shell (zsh, bash and fish are supported); pass --shell, or add `eval \"$(goh init <shell>)\"` to its startup file yourself".into());
+        return fail("could not tell your shell (zsh, bash, fish and pwsh are supported); pass --shell, or add `eval \"$(goh init <shell>)\"` to its startup file yourself".into());
     };
     let home = env("HOME").map(PathBuf::from);
     let Some(rc) = rc.or_else(|| env("GOH_RC").map(PathBuf::from)).or_else(|| {
@@ -323,6 +326,20 @@ fn start(sock: &std::path::Path) -> Result<(), String> {
 /// Stop the overlay popups of this user. Each shell runs its own and reads the font settings once at start, so a
 /// running one would keep the old font; the adapter notices it is gone and starts a fresh one at the next menu.
 /// Returns how many were running.
+#[cfg(windows)]
+fn stop_popups() -> usize {
+    use std::process::{Command, Stdio};
+    let Ok(user) = std::env::var("USERNAME") else { return 0 };
+    let filter = ["/FI".to_string(), "IMAGENAME eq goh-popup.exe".to_string(), "/FI".to_string(), format!("USERNAME eq {user}")];
+    let listed = Command::new("tasklist").args(&filter).args(["/NH", "/FO", "CSV"]).stderr(Stdio::null()).output();
+    let count = listed.map_or(0, |o| String::from_utf8_lossy(&o.stdout).lines().filter(|l| l.starts_with("\"goh-popup")).count());
+    if count > 0 {
+        let _ = Command::new("taskkill").arg("/F").args(&filter).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    }
+    count
+}
+
+#[cfg(unix)]
 fn stop_popups() -> usize {
     use std::process::{Command, Stdio};
     // SAFETY: getuid has no preconditions.
@@ -526,7 +543,14 @@ fn utility(sub: &str, rest: &[String]) -> Option<bool> {
             let note = if popups > 0 { format!("; restarted {popups} popup(s), so the font and size are re-read at the next menu") } else { String::new() };
             report(result, &format!("reloaded: gohd now serves {count} commands{note} (open shells keep their adapter; `exec $SHELL` reloads it)"))
         }
+        #[cfg(windows)]
+        "ssh" | "popup-bridge" => {
+            eprintln!("goh: `goh {sub}` is not available on Windows; use plain ssh (menus there are inline), or `goh ssh` from WSL");
+            false
+        }
+        #[cfg(unix)]
         "ssh" => std::process::exit(goh_daemon::ssh::run(rest)),
+        #[cfg(unix)]
         "popup-bridge" => match rest.first() {
             Some(sock) => goh_daemon::relay::bridge(sock),
             None => {
@@ -598,6 +622,14 @@ fn shell_context(args: Vec<String>) -> Option<()> {
     }
 }
 
+fn unhex(text: &str) -> Option<String> {
+    if !text.is_ascii() || !text.len().is_multiple_of(2) {
+        return None;
+    }
+    let bytes = (0..text.len()).step_by(2).map(|i| u8::from_str_radix(&text[i..i + 2], 16).ok()).collect::<Option<Vec<_>>>()?;
+    String::from_utf8(bytes).ok()
+}
+
 fn run() -> Option<()> {
     let mut args = std::env::args().skip(1);
     let Some(sub) = args.next() else {
@@ -643,7 +675,7 @@ fn run() -> Option<()> {
         return list_specs(&rest);
     }
     let (mut session, mut cwd, mut cursor, mut buffer, mut limit) = (None, None, None, None, 8usize);
-    let (mut live, mut labels, mut late, mut history) = (false, false, false, false);
+    let (mut live, mut labels, mut late, mut history, mut hex) = (false, false, false, false, false);
     while let Some(flag) = args.next() {
         match flag.as_str() {
             // Flags with no value. `--labels`: the adapter shows labels, so a history line with its secret masked in
@@ -655,6 +687,7 @@ fn run() -> Option<()> {
             "--late" => late = true,
             // `--history`: the history itself, newest first, for the menu ↑ opens at an empty prompt.
             "--history" => history = true,
+            "--hex" => hex = true,
             _ => {
                 let v = args.next()?;
                 match flag.as_str() {
@@ -668,7 +701,10 @@ fn run() -> Option<()> {
             }
         }
     }
-    let (session, cwd, cursor, buffer) = (session?, cwd?, cursor?, buffer?);
+    let (session, mut cwd, cursor, mut buffer) = (session?, cwd?, cursor?, buffer?);
+    if hex {
+        (cwd, buffer) = (unhex(&cwd)?, unhex(&buffer)?);
+    }
     let sock = paths::socket_path();
     let ask = if history { client::Ask::History } else if live { client::Ask::Live } else { client::Ask::All };
 
@@ -724,5 +760,6 @@ fn run() -> Option<()> {
 }
 
 fn main() -> ExitCode {
+    goh_daemon::sys::init();
     if run().is_some() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }

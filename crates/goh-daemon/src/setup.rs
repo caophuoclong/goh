@@ -10,10 +10,10 @@ pub const END: &str = "# <<< goh <<<";
 
 /// Shells that get a block (others load their adapter by hand: `goh init <shell>`).
 pub fn supported(shell: &str) -> bool {
-    matches!(shell, "zsh" | "bash" | "fish")
+    matches!(shell, "zsh" | "bash" | "fish" | "pwsh")
 }
 
-/// The startup file for a shell. `GOH_RC` overrides; bash falls back to `~/.bash_profile` where there is no `.bashrc`
+/// The startup file for a shell (PowerShell's, `$PROFILE`, only PowerShell knows: pass it with `--rc`). `GOH_RC` overrides; bash falls back to `~/.bash_profile` where there is no `.bashrc`
 /// on macOS.
 pub fn rc_path(shell: &str, home: &Path, zdotdir: Option<&Path>, xdg_config: Option<&Path>, macos: bool) -> Option<PathBuf> {
     match shell {
@@ -31,13 +31,21 @@ pub fn rc_path(shell: &str, home: &Path, zdotdir: Option<&Path>, xdg_config: Opt
 /// `PATH` line is needed (Homebrew's `bin` is on it already). A resolved install path such as a versioned Cellar
 /// directory must never be written into a startup file, and this avoids ever looking at one.
 pub fn on_path(path: &str, name: &str) -> bool {
-    path.split(':').filter(|d| d.starts_with('/')).any(|d| Path::new(d).join(name).is_file())
+    let names = if cfg!(windows) { vec![format!("{name}.exe"), format!("{name}.cmd"), name.to_string()] } else { vec![name.to_string()] };
+    std::env::split_paths(path).filter(|d| d.is_absolute()).any(|d| names.iter().any(|n| d.join(n).is_file()))
 }
 
 /// The block, ending in a newline. `bin_dir` is added to `PATH` only when given.
 pub fn block(shell: &str, bin_dir: Option<&Path>) -> String {
     let mut out = format!("{BEGIN}\n");
     match (shell, bin_dir) {
+        ("pwsh", dir) => {
+            if let Some(d) = dir {
+                let d = d.display().to_string().replace('\'', "''");
+                out.push_str(&format!("$env:PATH = '{d}' + [IO.Path]::PathSeparator + $env:PATH\n"));
+            }
+            out.push_str("if (Get-Command goh -ErrorAction SilentlyContinue) { . ([ScriptBlock]::Create((goh init pwsh | Out-String))) }\n");
+        }
         ("fish", dir) => {
             if let Some(d) = dir {
                 out.push_str(&format!("fish_add_path {}\n", d.display()));
@@ -77,23 +85,21 @@ pub fn remove_block(text: &str) -> Option<String> {
     }
     let mut out: Vec<&str> = Vec::new();
     let mut inside = false;
-    for line in text.lines() {
-        if line == BEGIN {
+    // Line endings stay as they were: a PowerShell profile is usually CRLF.
+    let bare = |l: &str| l.trim_end_matches(['\r', '\n']).to_string();
+    for line in text.split_inclusive('\n') {
+        if bare(line) == BEGIN {
             inside = true;
-            if out.last() == Some(&"") {
+            if out.last().is_some_and(|l| bare(l).is_empty()) {
                 out.pop();
             }
         } else if inside {
-            inside = line != END;
+            inside = bare(line) != END;
         } else {
             out.push(line);
         }
     }
-    let mut s = out.join("\n");
-    if !s.is_empty() {
-        s.push('\n');
-    }
-    Some(s)
+    Some(out.concat())
 }
 
 #[cfg(test)]
@@ -123,12 +129,22 @@ mod tests {
     }
 
     #[test]
+    fn the_powershell_block_dot_sources_the_adapter() {
+        let b = block("pwsh", None);
+        assert!(b.contains("goh init pwsh") && b.starts_with(BEGIN) && b.ends_with("# <<< goh <<<\n"), "{b}");
+        assert!(block("pwsh", Some(Path::new("C:\\it's"))).contains("C:\\it''s"));
+    }
+
+    #[test]
     fn removal_leaves_text_after_the_block_alone() {
         let b = block("zsh", None);
         let text = format!("a\n\n{b}b\n");
         assert_eq!(remove_block(&text).unwrap(), "a\nb\n");
+        let crlf = format!("a\r\n\r\n{}b\r\n", b.replace('\n', "\r\n"));
+        assert_eq!(remove_block(&crlf).unwrap(), "a\r\nb\r\n", "CRLF stays CRLF");
     }
 
+    #[cfg(unix)]
     #[test]
     fn startup_files_per_shell() {
         let home = Path::new("/h");
@@ -143,6 +159,7 @@ mod tests {
         assert_eq!(rc_path("bash", dir.path(), None, None, true), Some(dir.path().join(".bashrc")));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_program_in_a_path_directory_needs_no_path_line() {
         let dir = tempfile::tempdir().unwrap();

@@ -113,6 +113,8 @@ pub fn upgrade_hint() -> &'static str {
     let exe = std::env::current_exe().ok().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
     if exe.contains("/Cellar/") || exe.contains("/homebrew/") || exe.contains("/Homebrew/") {
         "brew update && brew upgrade goh"
+    } else if cfg!(windows) {
+        "irm https://raw.githubusercontent.com/caophuoclong/goh/main/install.ps1 | iex"
     } else {
         "curl -fsSL https://raw.githubusercontent.com/caophuoclong/goh/main/install.sh | sh"
     }

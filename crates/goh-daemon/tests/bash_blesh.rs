@@ -1,6 +1,7 @@
 //! adapters/bash/goh.bash under ble.sh, in a bash 4+ on a pseudo-terminal: goh's candidates with their descriptions in
 //! ble.sh's menu, opened by itself while typing. Skipped (with a note) without bash 4+, ble.sh or a UTF-8 locale.
 //! ble.sh is found through GOH_TEST_BLESH (its ble.sh file) or ~/.local/share/blesh/ble.sh.
+#![cfg(unix)]
 
 mod common;
 

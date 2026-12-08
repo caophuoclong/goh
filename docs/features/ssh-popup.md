@@ -3,7 +3,7 @@ id: ssh-popup
 title: Popup over ssh
 status: experimental
 since: unreleased
-updated: 2026-11-01
+updated: 2026-12-08
 area: ssh
 shells: [zsh]
 platforms: [macos, linux]
@@ -34,9 +34,12 @@ terminal you typed `ssh` in. In a shell with the zsh adapter, `ssh` runs through
 
 - The host's sshd must accept `LC_*` variables (Debian and Ubuntu do).
 - Inline inside tmux or screen on the host. zsh hosts only.
+- Not from a native Windows shell (Windows' ssh cannot forward the socket this way); from zsh in WSL the menu stays
+  inline.
 - sshd does not remove the forwarded socket file when the session ends; `/tmp` is cleared later.
 
 ## Changes
 
+- unreleased: said under Limits that native Windows has no `goh ssh`.
 - unreleased: `ssh` runs through `goh ssh` with `display.mode: inline` too; only `popup.overSsh: false` turns it off.
 - unreleased: first version (`goh ssh`, `goh popup-bridge`, `popup.overSsh`).

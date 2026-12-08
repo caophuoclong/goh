@@ -1,5 +1,6 @@
 //! adapters/powershell/goh.ps1's predictor in a real pwsh, against a test daemon: the suggestions PSReadLine would
 //! show in its list. No terminal needed. Skipped (with a note) when pwsh 7.2+ or a UTF-8 locale is missing.
+#![cfg(unix)]
 
 mod common;
 

@@ -3,7 +3,7 @@ id: bundled-specs
 title: Bundled specs and specs from --help
 status: stable
 since: 1.0.0
-updated: 2026-10-31
+updated: 2026-12-08
 area: core
 settings: [completion.autoSpecs]
 commands: [goh specs, goh spec gen, goh reload]
@@ -30,6 +30,7 @@ goh ships completion specs for 191 common commands and can write one for any oth
 
 ## Changes
 
+- unreleased: on Windows, specs can be read from `.cmd` and `.bat` tools too.
 - unreleased: 77 more specs (kill, lsof, pytest, ruff, podman, pulumi, cmake, adb, nx, bat, fd, ...).
 - 1.7.0: 18 more specs.
 - 1.3.0: 39 more specs; `goh specs --missing`.

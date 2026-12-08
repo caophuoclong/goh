@@ -130,7 +130,7 @@ pub fn history_hosts(text: &str) -> Vec<String> {
 fn ssh_hosts(home: &Path) -> Vec<(String, &'static str)> {
     let ssh = home.join(".ssh");
     let mut sources: Vec<(Vec<String>, &'static str)> = Vec::new();
-    let history: Vec<String> = [".zsh_history", ".bash_history", ".local/share/fish/fish_history"]
+    let history: Vec<String> = [".zsh_history", ".bash_history", ".local/share/fish/fish_history", "AppData/Roaming/Microsoft/Windows/PowerShell/PSReadLine/ConsoleHost_history.txt"]
         .iter()
         .filter_map(|f| read_tail(&home.join(f)))
         .flat_map(|t| history_hosts(&t))

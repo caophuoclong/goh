@@ -18,7 +18,7 @@ pub struct Listing {
 }
 
 pub fn list(cwd: &Path, typed: &str, dirs_only: bool) -> Listing {
-    let (dir_prefix, typed_name) = match typed.rfind('/') {
+    let (dir_prefix, typed_name) = match typed.rfind(is_separator) {
         Some(i) => typed.split_at(i + 1),
         None => ("", typed),
     };
@@ -43,8 +43,13 @@ pub fn list(cwd: &Path, typed: &str, dirs_only: bool) -> Listing {
     Listing { dir_prefix: dir_prefix.to_string(), typed_name: typed_name.to_string(), entries }
 }
 
+/// `/`, and on Windows `\` too.
+pub fn is_separator(c: char) -> bool {
+    c == '/' || (cfg!(windows) && c == '\\')
+}
+
 fn resolve_dir(cwd: &Path, dir_prefix: &str) -> PathBuf {
-    if let Some(rest) = dir_prefix.strip_prefix("~/") {
+    if let Some(rest) = dir_prefix.strip_prefix('~').and_then(|r| r.strip_prefix(is_separator)) {
         if let Some(home) = std::env::var_os("HOME") {
             return Path::new(&home).join(rest);
         }
@@ -52,15 +57,18 @@ fn resolve_dir(cwd: &Path, dir_prefix: &str) -> PathBuf {
     cwd.join(dir_prefix)
 }
 
-/// Backslash-escape every character the shell could treat specially.
+/// Escape every character the shell could treat specially: with a backslash, or PowerShell's backtick on Windows.
 pub fn escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for (i, c) in s.char_indices() {
         let safe = c.is_alphanumeric()
-            || matches!(c, '_' | '.' | '/' | '-' | '+' | ',' | ':' | '@' | '%' | '=')
+            || matches!(c, '_' | '.' | '/' | '-' | '+' | ':' | '%' | '=')
+            // PowerShell reads `,` as a list and a leading `@` as splatting.
+            || (!cfg!(windows) && matches!(c, ',' | '@'))
+            || (cfg!(windows) && (c == '\\' || (c == '@' && i > 0)))
             || (c == '~' && i == 0);
         if !safe {
-            out.push('\\');
+            out.push(crate::tokenize::ESCAPE);
         }
         out.push(c);
     }
@@ -71,6 +79,15 @@ pub fn escape(s: &str) -> String {
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
+    #[test]
+    fn escapes_for_powershell() {
+        assert_eq!(escape(r"src\My Projects/"), r"src\My` Projects/");
+        assert_eq!(escape("a&b$c,d"), "a`&b`$c`,d");
+        assert_eq!(escape("@x@y"), "`@x@y");
+    }
+
+    #[cfg(unix)]
     #[test]
     fn escapes_spaces_and_metacharacters() {
         assert_eq!(escape("My Projects/"), r"My\ Projects/");

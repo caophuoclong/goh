@@ -3,7 +3,7 @@ id: update-check
 title: Update notice
 status: stable
 since: 1.5.0
-updated: 2026-10-31
+updated: 2026-12-08
 area: tooling
 settings: [updates.check]
 commands: [goh update]
@@ -18,6 +18,7 @@ starts if a newer one exists. `goh update` checks once on request.
 ## Behaviour
 
 - One `curl` request for GitHub's public release page; nothing about you or your commands is sent.
+- On Windows the notice names the `install.ps1` command to update with.
 
 ## Limits
 
@@ -25,4 +26,5 @@ starts if a newer one exists. `goh update` checks once on request.
 
 ## Changes
 
+- unreleased: on Windows, `goh update` says how to update with `install.ps1`.
 - 1.5.0: first release.

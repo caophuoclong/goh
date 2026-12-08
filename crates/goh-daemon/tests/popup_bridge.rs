@@ -1,4 +1,5 @@
 //! `goh popup-bridge`: the remote end of `goh ssh` relays frames and answers, and answers inline without a relay.
+#![cfg(unix)]
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixListener;

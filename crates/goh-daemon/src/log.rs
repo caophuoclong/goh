@@ -6,7 +6,6 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -48,7 +47,7 @@ fn open(file: &Path) -> std::io::Result<()> {
     if fs::metadata(file).is_ok_and(|m| m.len() > MAX_BYTES) {
         let _ = fs::rename(file, file.with_extension("log.1"));
     }
-    let f = OpenOptions::new().create(true).append(true).mode(0o600).open(file)?;
+    let f = crate::sys::private(OpenOptions::new().create(true).append(true)).open(file)?;
     let _ = FILE.set(Mutex::new(f));
     Ok(())
 }

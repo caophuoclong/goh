@@ -27,7 +27,7 @@ pub fn now() -> u64 {
 }
 
 fn valid(dir: &str) -> bool {
-    dir.starts_with('/') && dir.len() <= MAX_PATH && !dir.chars().any(char::is_control)
+    Path::new(dir).has_root() && dir.len() <= MAX_PATH && !dir.chars().any(char::is_control)
 }
 
 /// Append a visit. Silently ignores paths that are not absolute or that contain control characters.

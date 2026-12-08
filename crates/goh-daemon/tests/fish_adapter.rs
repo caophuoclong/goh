@@ -1,5 +1,6 @@
 //! adapters/fish/goh.fish in a real fish: `complete -C` asks for completions the way the Tab key does.
 //! Skipped (with a note) when fish or a UTF-8 locale is missing.
+#![cfg(unix)]
 
 mod common;
 
