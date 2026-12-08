@@ -1,5 +1,20 @@
 # Changelog
 
+## [2.9.0](https://github.com/caophuoclong/goh/compare/v2.8.0...v2.9.0) (2026-12-08)
+
+
+### Features
+
+* **popup:** draw the popup in Windows Terminal for zsh in WSL ([550a362](https://github.com/caophuoclong/goh/commit/550a3621d9f3c59f1572ae943b4e33075ac7fa24))
+* **popup:** draw the popup in Windows Terminal for zsh in WSL ([8a35179](https://github.com/caophuoclong/goh/commit/8a351796f73037ee5d79291feb27ed6dde49051b))
+* **windows:** run goh natively on Windows with PowerShell menus as you type ([36c2cf8](https://github.com/caophuoclong/goh/commit/36c2cf86fef4f86bf0410cfa2bac058f701fb005))
+
+
+### Bug fixes
+
+* **ci:** compile the Linux tests, update serde_json and pin the stable toolchain action ([aa9e9bf](https://github.com/caophuoclong/goh/commit/aa9e9bf72a2950ed035fd3538f4038d8c72268fe))
+* **install:** spell the package check as an if, for shellcheck SC2015 ([51755b3](https://github.com/caophuoclong/goh/commit/51755b322e1f643d2b3dedaee01bb36bd7915c9c))
+
 ## [2.8.0](https://github.com/caophuoclong/goh/compare/v2.7.2...v2.8.0) (2026-12-06)
 
 
