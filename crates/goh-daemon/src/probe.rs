@@ -9,9 +9,12 @@
 //!
 //! On Windows the console (`CONIN$`, `CONOUT$`) stands in for the tty, with virtual-terminal input and output.
 
+#[cfg(windows)]
 use std::io;
+#[cfg(windows)]
 use std::time::Duration;
 
+#[cfg(windows)]
 use goh_theme::osc::Replies;
 
 #[cfg(windows)]
